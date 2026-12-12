@@ -606,6 +606,10 @@ CLASS ltcl_annotations IMPLEMENTATION.
       VALUE #( ( `%CID_REF` ) ( `%KEY` ) ( `TRAVELID` ) ( `%PARAM` ) ) ) ).
     cl_abap_unit_assert=>assert_false( z2ui5_cl_rap_util=>is_static_action_line(
       VALUE #( ( `%TKY` ) ( `%IS_DRAFT` ) ) ) ).
+    " issue #64: the key group is a named include - the flat component list
+    " has only %CID_REF and the key fields, no %KEY
+    cl_abap_unit_assert=>assert_false( z2ui5_cl_rap_util=>is_static_action_line(
+      VALUE #( ( `%CID_REF` ) ( `UUID` ) ) ) ).
     " a static one only its content ID and parameter
     cl_abap_unit_assert=>assert_true( z2ui5_cl_rap_util=>is_static_action_line(
       VALUE #( ( `%CID` ) ( `%PARAM` ) ) ) ).

@@ -3401,6 +3401,11 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         LOOP AT lo_line->components INTO DATA(ls_comp).
           APPEND CONV string( ls_comp-name ) TO lt_names.
         ENDLOOP.
+        "the groups %KEY, %TKY, %PKY are named includes: ->components lists
+        "only their fields, get_components( ) the include by its name
+        LOOP AT lo_line->get_components( ) INTO DATA(ls_group) WHERE as_include = abap_true AND name IS NOT INITIAL.
+          APPEND ls_group-name TO lt_names.
+        ENDLOOP.
         result = z2ui5_cl_rap_util=>is_static_action_line( lt_names ).
       CATCH cx_root.
         result = abap_false.

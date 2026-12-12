@@ -1068,8 +1068,8 @@ CLASS z2ui5_cl_rap_util DEFINITION
 
     "! Whether an action is static, by the components of a line of its
     "! derived type \ACTION=...\TYPE=IMPORTING: an instance action carries
-    "! the instance's key (%KEY, %TKY, %PKY), a static one does not - it runs
-    "! without rows, with only %CID and %PARAM
+    "! %CID_REF and the instance's key (%KEY, %TKY, %PKY), a static one does
+    "! not - it runs without rows, with only %CID and %PARAM
     CLASS-METHODS is_static_action_line
       IMPORTING
         components    TYPE string_table
@@ -3256,7 +3256,10 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     result = xsdbool( components IS NOT INITIAL ).
     LOOP AT components INTO DATA(lv_component).
       DATA(lv_name) = to_upper( lv_component ).
-      IF lv_name = `%KEY` OR lv_name = `%TKY` OR lv_name = `%PKY`.
+      "%CID_REF: only an instance-bound operation refers to an instance by
+      "its content ID - the key groups are named includes, which the flat
+      "component list of the RTTI does not name (issue #64)
+      IF lv_name = `%CID_REF` OR lv_name = `%KEY` OR lv_name = `%TKY` OR lv_name = `%PKY`.
         result = abap_false.
         RETURN.
       ENDIF.

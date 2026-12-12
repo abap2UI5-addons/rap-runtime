@@ -63,6 +63,15 @@ as CI does.
   `cloud/` into `src/`), commits that on top of `main` and force-pushes it
   as the branch `cloud` - `main` plus one commit, like abap2UI5's 702
   branch. Never commit the result of `apply` on `main`.
+- `.github/workflows/build-namespace.yaml` builds the `/Z2UI5/` variants
+  on every push to `main` and after every `cloud-branch`:
+  `standard-#z2ui5#` from `main`, `cloud-#z2ui5#` from `cloud`, every
+  `z2ui5_` object renamed to `/z2ui5/` by abap2UI5's shared `rename.mjs`
+  (fetched from abap2UI5's `main`). The classes named in literals on
+  purpose (`cs_dynamic` of `z2ui5_cl_rap_eml`, the XCO reader, the variant
+  table) are rewritten by abaplint (`config.renameLiteralsRewrite` in
+  `package.json`); the EML classes stay in `global.noIssues`, which the
+  rename takes over. Never commit to those branches by hand.
 - `abaplint-cloud.jsonc` checks `build/cloud` with syntax version
   `Cloud` and `errorNamespace: "."` against the steampunk-2305 API set: a
   static reference to anything ABAP Cloud does not release is an error

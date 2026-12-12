@@ -1671,11 +1671,11 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                 t = get_text( cs_text-public )
           )->a( n = `selected`
                 v = client->_bind( mv_variant_public )
-      )->tag( `CheckBox`
-          )->a( n = `text`
-                t = get_text( cs_text-auto_apply )
-          )->a( n = `selected`
-                v = client->_bind( mv_variant_auto ) ).
+          )->tag( `CheckBox`
+              )->a( n = `text`
+                    t = get_text( cs_text-auto_apply )
+              )->a( n = `selected`
+                    v = client->_bind( mv_variant_auto ) ).
     ENDIF.
 
     lo_dialog->ele( `beginButton`
@@ -2545,31 +2545,31 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
               v = lv_filter_state
         )->a( n = `width`
               v = `12rem`
-    )->tag( `DateRangeSelection`
-        )->a( n = `visible`
-              v = `{= ${CONTROL} === 'DATE_RANGE' }`
-        )->a( n = `value`
-              v = `{VALUE}`
-        )->a( n = `displayFormat`
-              v = `yyyy-MM-dd`
-        )->a( n = `delimiter`
-              v = `..`
-        )->a( n = `valueState`
-              v = lv_filter_state
-        )->a( n = `width`
-              v = `15rem`
-    )->tag( `Button`
-        )->a( n = `visible`
-              v = `{= ${CONTROL} === 'INPUT' || ${CONTROL} === 'MULTI' }`
-        )->a( n = `icon`
-              v = `sap-icon://filter`
-        )->a( n = `type`
-              v = `Transparent`
-        )->a( n = `tooltip`
-              t = get_text( cs_text-define_conditions )
-        )->a( n = `press`
-              v = client->_event( val = cs_event-conditions
-                                  arg = `${NAME}` ) ).
+        )->tag( `DateRangeSelection`
+            )->a( n = `visible`
+                  v = `{= ${CONTROL} === 'DATE_RANGE' }`
+            )->a( n = `value`
+                  v = `{VALUE}`
+            )->a( n = `displayFormat`
+                  v = `yyyy-MM-dd`
+            )->a( n = `delimiter`
+                  v = `..`
+            )->a( n = `valueState`
+                  v = lv_filter_state
+            )->a( n = `width`
+                  v = `15rem`
+        )->tag( `Button`
+            )->a( n = `visible`
+                  v = `{= ${CONTROL} === 'INPUT' || ${CONTROL} === 'MULTI' }`
+            )->a( n = `icon`
+                  v = `sap-icon://filter`
+            )->a( n = `type`
+                  v = `Transparent`
+            )->a( n = `tooltip`
+                  t = get_text( cs_text-define_conditions )
+            )->a( n = `press`
+                  v = client->_event( val = cs_event-conditions
+                                      arg = `${NAME}` ) ).
 
   ENDMETHOD.
 

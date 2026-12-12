@@ -4422,25 +4422,29 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
 
     FIELD-SYMBOLS <ls_target> TYPE any.
     FIELD-SYMBOLS <lv_target> TYPE any.
+    DATA lv_found TYPE abap_bool.
 
     LOOP AT it_aggregations INTO DATA(ls_agg).
       LOOP AT z2ui5_cl_rap_util=>aggregate_rows( data     = rows
                                                  group_by = group_by
                                                  measure  = ls_agg-field
                                                  method   = ls_agg-method ) INTO DATA(ls_value).
-        UNASSIGN <ls_target>.
+        " a flag, not UNASSIGN <ls_target>: the field symbol of a running
+        " LOOP must not be unbound inside it (loop_target_misuse)
+        lv_found = abap_false.
         LOOP AT result ASSIGNING <ls_target>.
           IF group_by IS INITIAL.
+            lv_found = abap_true.
             EXIT.
           ENDIF.
           UNASSIGN <lv_target>.
           ASSIGN COMPONENT group_by OF STRUCTURE <ls_target> TO <lv_target>.
           IF <lv_target> IS ASSIGNED AND |{ <lv_target> }| = ls_value-group_key.
+            lv_found = abap_true.
             EXIT.
           ENDIF.
-          UNASSIGN <ls_target>.
         ENDLOOP.
-        IF <ls_target> IS NOT ASSIGNED.
+        IF lv_found = abap_false.
           APPEND INITIAL LINE TO result ASSIGNING <ls_target>.
           IF group_by IS NOT INITIAL.
             ASSIGN COMPONENT group_by OF STRUCTURE <ls_target> TO <lv_target>.

@@ -29,5 +29,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "config": {
+    "renameLiteralsRewrite": "the classes called dynamically on purpose - the EML classes abaplint cannot parse, the XCO reader - and the variant table are named in literals, so the caller activates without them"
   }
 }

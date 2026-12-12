@@ -87,6 +87,7 @@ jobs:
       - name: Siblings at their pin
         if: hashFiles('.github/deps.json') != '' && matrix.source == github.event.repository.default_branch
         run: |
+          # shellcheck disable=SC2016 # JavaScript, not shell
           node -e '
             const fs = require("fs");
             const { execFileSync: git } = require("child_process");
@@ -117,6 +118,7 @@ jobs:
           # branch can lack one of them (702 leaves out what 7.02 cannot
           # hold), and the rename refuses a skip that does not exist. Only
           # in this checkout, never committed
+          # shellcheck disable=SC2016 # JavaScript, not shell
           node -e '
             const fs = require("fs");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));

@@ -1056,6 +1056,25 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    "the quick view of a row's contact or foreign key (since 2026-12)
+    IF client->check_on_event( cv_event_quick_view ).
+      FIELD-SYMBOLS <lt_quick_rows> TYPE STANDARD TABLE.
+      DATA(lr_quick_rows) = select_by_keys( entity_name = mv_cds_view
+                                            keys        = get_event_keys( client     = client
+                                                                          key_fields = mt_row_key
+                                                                          index      = 4 ) ).
+      IF lr_quick_rows IS BOUND.
+        ASSIGN lr_quick_rows->* TO <lt_quick_rows>.
+        READ TABLE <lt_quick_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+        IF sy-subrc = 0.
+          show_quick_view( client    = client
+                           is_entity = ms_entity
+                           row       = <ls_quick_row> ).
+        ENDIF.
+      ENDIF.
+      RETURN.
+    ENDIF.
+
     IF client->check_on_navigated( ).
       on_navigated( client ).
       RETURN.
@@ -2968,6 +2987,42 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
     ELSEIF is_col-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( is_col ) = abap_true.
       render_data_point_cell( io_cells = lo_cell
                               is_field = is_col ).
+
+    "#AS_CONTACT, or a foreign key whose target has a quick view -> a link
+    "that opens it (since 2026-12)
+    ELSEIF client IS BOUND AND mt_row_key IS NOT INITIAL
+      AND ( is_col-line_item_contact IS NOT INITIAL
+            OR ( is_col-foreign_key_assoc IS NOT INITIAL
+                 AND has_quick_view( is_entity   = ms_entity
+                                     association = is_col-foreign_key_assoc ) = abap_true ) ).
+      DATA(lt_quick_arg) = VALUE string_table( ).
+      LOOP AT mt_row_key INTO DATA(lv_quick_key).
+        APPEND `${` && lv_quick_key && `}` TO lt_quick_arg.
+      ENDLOOP.
+      render_quick_view_link( io_parent   = lo_cell
+                              text        = COND string( WHEN lv_has_text = abap_false THEN lv_path
+                                                         WHEN is_col-text_arrangement = `TEXT_ONLY`
+                                                         THEN |\{{ ls_cell-text_element }\}|
+                                                         WHEN is_col-text_arrangement = `TEXT_LAST`
+                                                         THEN |{ lv_path } (\{{ ls_cell-text_element }\})|
+                                                         WHEN is_col-text_arrangement = `TEXT_SEPARATE`
+                                                         THEN lv_path
+                                                         ELSE |\{{ ls_cell-text_element }\} ({ lv_path })| )
+                              is_binding  = abap_true
+                              entity_name = mv_cds_view
+                              association = COND #( WHEN is_col-line_item_contact IS NOT INITIAL
+                                                    THEN is_col-line_item_contact
+                                                    ELSE is_col-foreign_key_assoc )
+                              key_args    = lt_quick_arg
+                              client      = client ).
+
+    "an e-mail address or a phone number -> mailto: or tel: (since 2026-12)
+    ELSEIF is_col-semantics_kind = `EMAIL` OR is_col-semantics_kind = `PHONE`.
+      lo_cell->tag( `Link`
+          )->a( n = `text`
+                v = lv_path
+          )->a( n = `href`
+                v = COND string( WHEN is_col-semantics_kind = `EMAIL` THEN |mailto:{ lv_path }| ELSE |tel:{ lv_path }| ) ).
 
     "#AS_CHART -> its measure against the target (since 2026-12)
     ELSEIF is_col-line_item_type = `AS_CHART`.

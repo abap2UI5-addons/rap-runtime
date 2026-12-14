@@ -794,6 +794,13 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         it_sections TYPE ty_t_section
         client      TYPE REF TO z2ui5_if_client.
 
+    "! on cv_event_quick_view: the quick view of the record (no keys in the
+    "! event) or of the row of a child table the keys name - the row as the
+    "! page holds it, a draft's included (added 2026-12)
+    METHODS on_quick_view
+      IMPORTING
+        client TYPE REF TO z2ui5_if_client.
+
     "! whether @UI.facet.hidden hides a section - hidden: #(IsActiveEntity)
     "! shows it only while the record is edited (added 2026-12)
     METHODS is_section_hidden
@@ -1307,6 +1314,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     ENDIF.
     "the file of a row of a child table - only of a child this page shows
     "(since 2026-12)
+    "the quick view of a contact or a foreign key - of the record, or of a
+    "row of a child table (since 2026-12)
+    IF client->check_on_event( cv_event_quick_view ).
+      on_quick_view( client ).
+      RETURN.
+    ENDIF.
+
     IF client->check_on_event( cv_event_row_download ).
       READ TABLE mt_child INTO DATA(ls_file_child) WITH KEY entity-name = to_upper( client->get_event_arg( 2 ) ).
       IF sy-subrc = 0.
@@ -3110,6 +3124,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_type = ls_ident-type.
         ls_field-entry_url = ls_ident-url.
         ls_field-entry_action = ls_ident-action.
+        ls_field-entry_contact = ls_ident-contact.
       ENDIF.
       IF ms_data IS BOUND AND is_hidden_by_annotation( value = ls_field-entry_hidden
                                                        row   = ms_data->* ) = abap_true.
@@ -3179,6 +3194,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
   METHOD get_field_value.
     FIELD-SYMBOLS <lv_val> TYPE any.
+    FIELD-SYMBOLS <lv_null> TYPE any.
+    "null by its @Semantics.nullValueIndicatorFor field - shown empty
+    "(since 2026-12)
+    LOOP AT ms_entity-fields INTO DATA(ls_indicator) WHERE null_value_for = is_field-name.
+      ASSIGN COMPONENT ls_indicator-name OF STRUCTURE ms_data->* TO <lv_null>.
+      IF sy-subrc = 0 AND <lv_null> IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
     ASSIGN COMPONENT is_field-name OF STRUCTURE ms_data->* TO <lv_val>.
     IF sy-subrc = 0.
       result = format_value( is_field = is_field
@@ -3611,6 +3635,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           ls_field-entry_type = ls_header_entry-type.
           ls_field-entry_url = ls_header_entry-url.
           ls_field-entry_action = ls_header_entry-action.
+        ls_field-entry_contact = ls_header_entry-contact.
         ENDIF.
         DATA(lo_header_line) = lo_block->ele( `HBox` ).
         lo_header_line->tag( `Label`
@@ -3618,7 +3643,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                   t = |{ ls_field-label }:|
             )->a( n = `class`
                   v = `sapUiTinyMarginEnd` ).
-        IF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
+        IF ls_field-entry_type = `AS_CONTACT` AND ls_field-entry_contact IS NOT INITIAL.
+          render_quick_view_link( io_parent   = lo_header_line
+                                  text        = get_display_text( ls_field )
+                                  entity_name = mv_entity_name
+                                  association = ls_field-entry_contact
+                                  client      = client ).
+        ELSEIF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
           AND ms_caps-is_rap_bo = abap_true.
           lo_header_line->tag( `Link`
               )->a( n = `text`
@@ -3675,6 +3706,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
   METHOD render_data_point.
 
+    "@UI.dataPoint.hidden (since 2026-12)
+    IF ms_data IS BOUND AND is_hidden_by_annotation( value = is_field-datapoint_hidden
+                                                     row   = ms_data->* ) = abap_true.
+      RETURN.
+    ENDIF.
+
     DATA(lv_state) = `None`.
     IF is_field-datapoint_crit_field IS NOT INITIAL.
       lv_state = get_criticality_state( get_crit_value( is_field-datapoint_crit_field ) ).
@@ -3704,6 +3741,23 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDIF.
+    "an e-mail address or a phone number -> mailto: or tel:
+    DATA(lv_point_href) = ``.
+    IF ms_data IS BOUND.
+      ASSIGN COMPONENT is_field-name OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_point_value>).
+      IF sy-subrc = 0.
+        lv_point_href = get_semantic_href( is_field = is_field
+                                           value    = <lv_point_value> ).
+      ENDIF.
+    ENDIF.
+    IF lv_point_href IS NOT INITIAL.
+      lo_point->tag( `Link`
+          )->a( n = `text`
+                t = get_display_text( is_field )
+          )->a( n = `href`
+                t = lv_point_href ).
+      RETURN.
+    ENDIF.
     DATA(lo_status) = lo_point->tag( `ObjectStatus`
         )->a( n = `text`
               t = get_display_text( is_field )
@@ -3713,6 +3767,62 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       lo_status->a( n = `class`
                     v = `sapMObjectStatusLarge` ).
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD on_quick_view.
+
+    FIELD-SYMBOLS <ls_all_rows> TYPE any.
+    FIELD-SYMBOLS <lt_quick_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <ls_quick_host> TYPE any.
+    FIELD-SYMBOLS <lv_row_key> TYPE any.
+    FIELD-SYMBOLS <lv_host_key> TYPE any.
+
+    IF ms_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    "the record: no keys in the event
+    IF client->get_event_arg( 4 ) IS INITIAL.
+      show_quick_view( client    = client
+                       is_entity = ms_entity
+                       row       = ms_data->* ).
+      RETURN.
+    ENDIF.
+
+    "a row of a child table - as the page holds it
+    READ TABLE mt_child INTO DATA(ls_child) WITH KEY entity-name = to_upper( client->get_event_arg( 2 ) ).
+    IF sy-subrc <> 0 OR mr_child_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN mr_child_rows->* TO <ls_all_rows>.
+    ASSIGN COMPONENT ls_child-component OF STRUCTURE <ls_all_rows> TO <lt_quick_rows>.
+    DATA(lr_host) = create_host( entity_name = ls_child-entity-name
+                                 values      = get_event_keys( client     = client
+                                                               key_fields = ls_child-entity-keys
+                                                               index      = 4 ) ).
+    IF <lt_quick_rows> IS NOT ASSIGNED OR lr_host IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_host->* TO <ls_quick_host>.
+    LOOP AT <lt_quick_rows> ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+      DATA(lv_match) = abap_true.
+      LOOP AT ls_child-entity-keys INTO DATA(lv_key).
+        UNASSIGN: <lv_row_key>, <lv_host_key>.
+        ASSIGN COMPONENT lv_key OF STRUCTURE <ls_quick_row> TO <lv_row_key>.
+        ASSIGN COMPONENT lv_key OF STRUCTURE <ls_quick_host> TO <lv_host_key>.
+        IF <lv_row_key> IS NOT ASSIGNED OR <lv_host_key> IS NOT ASSIGNED OR <lv_row_key> <> <lv_host_key>.
+          lv_match = abap_false.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      IF lv_match = abap_true.
+        show_quick_view( client    = client
+                         is_entity = ls_child-entity
+                         row       = <ls_quick_row> ).
+        RETURN.
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -3966,9 +4076,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
               )->a( n = `showValue`
                     v = `true`
               )->a( n = `state`
-                    v = COND string( WHEN lv_level CO `0123456789` AND lv_level IS NOT INITIAL
-                                     THEN z2ui5_cl_rap_util=>criticality_binding( lv_level )
-                                     ELSE `None` ) ).
+                    v = SWITCH string( lv_level
+                                       WHEN `1` THEN `Error`
+                                       WHEN `2` THEN `Warning`
+                                       WHEN `3` THEN `Success`
+                                       WHEN `5` THEN `Information`
+                                       ELSE `None` ) ).
     ENDLOOP.
 
   ENDMETHOD.
@@ -4471,6 +4584,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_type = ls_group-type.
         ls_field-entry_url = ls_group-url.
         ls_field-entry_action = ls_group-action.
+        ls_field-entry_contact = ls_group-contact.
         IF is_hidden_by_annotation( value = ls_field-entry_hidden
                                     row   = ms_data->* ) = abap_true.
           CONTINUE.
@@ -4632,6 +4746,31 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                                    row       = ms_data->*
                                    state     = COND #( WHEN ls_field-datapoint_crit_field IS NOT INITIAL
                                                        THEN get_criticality_state( get_crit_value( ls_field-datapoint_crit_field ) ) ) ).
+
+        "#AS_CONTACT, or a foreign key whose target has a quick view -> a
+        "link that opens it (since 2026-12)
+        ELSEIF ( ls_field-entry_type = `AS_CONTACT` AND ls_field-entry_contact IS NOT INITIAL )
+          OR ( ls_field-foreign_key_assoc IS NOT INITIAL AND <field> IS NOT INITIAL
+               AND has_quick_view( is_entity   = ms_entity
+                                   association = ls_field-foreign_key_assoc ) = abap_true ).
+          render_quick_view_link( io_parent   = lo_form
+                                  text        = get_display_text( ls_field )
+                                  entity_name = mv_entity_name
+                                  association = COND #( WHEN ls_field-entry_type = `AS_CONTACT`
+                                                        THEN ls_field-entry_contact
+                                                        ELSE ls_field-foreign_key_assoc )
+                                  client      = client ).
+
+        "an e-mail address or a phone number -> mailto: or tel: (since
+        "2026-12)
+        ELSEIF get_semantic_href( is_field = ls_field
+                                  value    = <field> ) IS NOT INITIAL.
+          lo_form->tag( `Link`
+              )->a( n = `text`
+                    t = lv_display_val
+              )->a( n = `href`
+                    t = get_semantic_href( is_field = ls_field
+                                           value    = <field> ) ).
 
         "#WITH_ACTION -> a link that runs the action (since 2026-12)
         ELSEIF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
@@ -4932,6 +5071,39 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       ELSEIF ls_field-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
         render_data_point_cell( io_cells = lo_child_cell
                                 is_field = ls_field ).
+      "#AS_CONTACT, or a foreign key whose target has a quick view -> a
+      "link that opens it (since 2026-12)
+      ELSEIF ls_child-entity-keys IS NOT INITIAL
+        AND ( ls_field-line_item_contact IS NOT INITIAL
+              OR ( ls_field-foreign_key_assoc IS NOT INITIAL
+                   AND has_quick_view( is_entity   = ls_child-entity
+                                       association = ls_field-foreign_key_assoc ) = abap_true ) ).
+        DATA(lt_quick_arg) = VALUE string_table( ).
+        LOOP AT ls_child-entity-keys INTO DATA(lv_quick_key).
+          APPEND `${` && lv_quick_key && `}` TO lt_quick_arg.
+        ENDLOOP.
+        render_quick_view_link( io_parent   = lo_child_cell
+                                text        = COND string( WHEN ls_field-text_element IS NOT INITIAL
+                                                             AND line_exists( ls_child-entity-fields[ name = ls_field-text_element ] )
+                                                           THEN |\{{ ls_field-text_element }\}|
+                                                           ELSE |\{{ ls_field-name }\}| )
+                                is_binding  = abap_true
+                                entity_name = ls_child-entity-name
+                                association = COND #( WHEN ls_field-line_item_contact IS NOT INITIAL
+                                                      THEN ls_field-line_item_contact
+                                                      ELSE ls_field-foreign_key_assoc )
+                                key_args    = lt_quick_arg
+                                client      = client ).
+      "an e-mail address or a phone number -> mailto: or tel: (since
+      "2026-12)
+      ELSEIF ls_field-semantics_kind = `EMAIL` OR ls_field-semantics_kind = `PHONE`.
+        lo_child_cell->tag( `Link`
+            )->a( n = `text`
+                  v = |\{{ ls_field-name }\}|
+            )->a( n = `href`
+                  v = COND string( WHEN ls_field-semantics_kind = `EMAIL`
+                                   THEN |mailto:\{{ ls_field-name }\}|
+                                   ELSE |tel:\{{ ls_field-name }\}| ) ).
       "#AS_CHART -> its measure against the target (since 2026-12)
       ELSEIF ls_field-line_item_type = `AS_CHART`.
         render_chart_cell( io_cells  = lo_child_cell

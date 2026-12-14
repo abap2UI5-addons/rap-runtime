@@ -29,6 +29,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS facets_on_element         FOR TESTING RAISING cx_static_check.
     METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
     METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
+    METHODS contact_semantics         FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
     METHODS value_help_bindings       FOR TESTING RAISING cx_static_check.
     METHODS chart_entries             FOR TESTING RAISING cx_static_check.
@@ -215,6 +216,26 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `Travel`      act = ms_entity-facets[ 2 ]-parent_id ).
     cl_abap_unit_assert=>assert_equals( exp = `General`     act = ms_entity-facets[ 2 ]-target_qualifier ).
     cl_abap_unit_assert=>assert_equals( exp = `_BOOKING`    act = ms_entity-facets[ 3 ]-target_element ).
+
+  ENDMETHOD.
+
+
+  METHOD contact_semantics.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID`   key = `OBJECTMODEL.FOREIGNKEY.ASSOCIATION` value = `'_Contact'` )
+      ( element = `AGENCYID`   key = `UI.LINEITEM$1$.TYPE`                value = `#AS_CONTACT` )
+      ( element = `AGENCYID`   key = `UI.LINEITEM$1$.VALUE`               value = `'_Contact'` )
+      ( element = `AGENCYID`   key = `UI.LINEITEM$1$.POSITION`            value = `10` )
+      ( element = `AGENCYNAME` key = `SEMANTICS.EMAIL.TYPE$1$`            value = `#PREF` )
+      ( element = `AGENCYNAME` key = `UI.DATAPOINT.HIDDEN`                value = `#( UpdateHidden )` ) ) ).
+
+    DATA(ls_id) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `_CONTACT` act = ls_id-foreign_key_assoc ).
+    cl_abap_unit_assert=>assert_equals( exp = `_CONTACT` act = ls_id-line_item_contact ).
+    DATA(ls_name) = ms_entity-fields[ name = `AGENCYNAME` ].
+    cl_abap_unit_assert=>assert_equals( exp = `EMAIL`        act = ls_name-semantics_kind ).
+    cl_abap_unit_assert=>assert_equals( exp = `UPDATEHIDDEN` act = ls_name-datapoint_hidden ).
 
   ENDMETHOD.
 

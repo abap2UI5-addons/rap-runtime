@@ -184,6 +184,10 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
     "! the file of a row of a table: arg 1 the field, 2 the entity, 3... the
     "! row's keys (since 2026-12)
     CONSTANTS cv_event_row_download TYPE string VALUE `FILE_ROW_DOWNLOAD`.
+    "! a quick view opens: arg 1 the id of the link, 2 the entity of the
+    "! row, 3 the association, 4... the row's keys - none for the record of
+    "! an object page (show_quick_view; since 2026-12)
+    CONSTANTS cv_event_quick_view TYPE string VALUE `QUICK_VIEW`.
     "! the upload dialog of a file field opens (argument the field) or is
     "! cancelled (render_upload_popup)
     CONSTANTS cv_event_upload_open TYPE string VALUE `FILE_UPLOAD_OPEN`.
@@ -334,6 +338,10 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         VALUE(result) TYPE abap_bool.
 
   PROTECTED SECTION.
+    "! the targets has_quick_view looked at: name the entity, value
+    "! whether it has #QUICK_VIEW facets (added 2026-12)
+    DATA mt_quick_view TYPE ty_t_name_value.
+
 
     DATA mo_ext TYPE REF TO z2ui5_if_rap_ext.
     "! one of cs_floorplan - set by the constructor of each floorplan
@@ -1032,6 +1040,79 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
       IMPORTING
         io_cells TYPE REF TO z2ui5_cl_ui5_view_builder
         is_field TYPE z2ui5_cl_rap_util=>ty_s_field_info.
+
+    "! the mailto: or tel: link of a field @Semantics calls an e-mail
+    "! address or a phone number - initial for any other field and for an
+    "! empty value (added 2026-12)
+    METHODS get_semantic_href
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        value         TYPE any
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! whether the target of association (of is_entity) has #QUICK_VIEW
+    "! facets - an @ObjectModel.foreignKey.association opens them from the
+    "! field's value; remembered per target (added 2026-12)
+    METHODS has_quick_view
+      IMPORTING
+        is_entity     TYPE z2ui5_cl_rap_util=>ty_s_entity_info
+        association   TYPE string
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! a link that opens the quick view of the target of association
+    "! (cv_event_quick_view) - text a text, or with is_binding the binding
+    "! of a table cell; key_args the row's keys, ${KEY} in a table, none
+    "! for the record of an object page (added 2026-12)
+    METHODS render_quick_view_link
+      IMPORTING
+        io_parent   TYPE REF TO z2ui5_cl_ui5_view_builder
+        text        TYPE string
+        is_binding  TYPE abap_bool OPTIONAL
+        entity_name TYPE string
+        association TYPE string
+        key_args    TYPE string_table OPTIONAL
+        client      TYPE REF TO z2ui5_if_client.
+
+    "! on cv_event_quick_view: the target of the association of row (a row
+    "! of is_entity) read and shown in a popover by the link - its
+    "! #QUICK_VIEW facets, else its contact data (@Semantics), else its
+    "! line item fields (added 2026-12)
+    METHODS show_quick_view
+      IMPORTING
+        client    TYPE REF TO z2ui5_if_client
+        is_entity TYPE z2ui5_cl_rap_util=>ty_s_entity_info
+        row       TYPE any.
+
+    "! the value of a field of row as a quick view shows it - with its
+    "! text by @ObjectModel.text.element and @UI.textArrangement (added
+    "! 2026-12)
+    METHODS get_quick_view_text
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        row           TYPE any
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! the fields of a quick view, each its label over its value - at most
+    "! twelve, skip_field (the title) left out (added 2026-12)
+    METHODS render_quick_view_fields
+      IMPORTING
+        io_parent  TYPE REF TO z2ui5_cl_ui5_view_builder
+        it_fields  TYPE z2ui5_cl_rap_util=>ty_t_field_info
+        row        TYPE any
+        skip_field TYPE string.
+
+    "! the keys a table event carries from argument index on, named in the
+    "! order of key_fields (added 2026-12)
+    METHODS get_event_keys
+      IMPORTING
+        client        TYPE REF TO z2ui5_if_client
+        key_fields    TYPE string_table
+        index         TYPE i
+      RETURNING
+        VALUE(result) TYPE ty_t_name_value.
 
     "! a table cell of an #AS_CHART column: the first measure of the
     "! chart its valueQualifier names, as a progress against the target or
@@ -4330,6 +4411,287 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD get_semantic_href.
+
+    DATA(lv_value) = condense( |{ value }| ).
+    IF lv_value IS INITIAL.
+      RETURN.
+    ENDIF.
+    CASE is_field-semantics_kind.
+      WHEN `EMAIL`.
+        result = |mailto:{ lv_value }|.
+      WHEN `PHONE`.
+        result = |tel:{ replace( val = lv_value sub = ` ` with = `` occ = 0 ) }|.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD has_quick_view.
+
+    READ TABLE is_entity-associations INTO DATA(ls_assoc) WITH KEY name = to_upper( association ).
+    IF sy-subrc <> 0 OR ls_assoc-conditions IS INITIAL OR ls_assoc-target IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lv_target) = to_upper( ls_assoc-target ).
+    READ TABLE mt_quick_view INTO DATA(ls_known) WITH KEY name = lv_target.
+    IF sy-subrc = 0.
+      result = xsdbool( ls_known-value = abap_true ).
+      RETURN.
+    ENDIF.
+    DATA(ls_target) = z2ui5_cl_rap_util=>read_entity( lv_target ).
+    LOOP AT ls_target-facets TRANSPORTING NO FIELDS WHERE purpose CS `QUICK_VIEW`.
+      result = abap_true.
+      EXIT.
+    ENDLOOP.
+    APPEND VALUE #( name = lv_target value = result ) TO mt_quick_view.
+
+  ENDMETHOD.
+
+
+  METHOD render_quick_view_link.
+
+    DATA(lt_arg) = VALUE string_table( ( `${$source>/id}` ) ( entity_name ) ( to_upper( association ) ) ).
+    APPEND LINES OF key_args TO lt_arg.
+    IF is_binding = abap_true.
+      io_parent->tag( `Link`
+          )->a( n = `text`
+                v = text
+          )->a( n = `press`
+                v = client->_event( val   = cv_event_quick_view
+                                    t_arg = lt_arg ) ).
+    ELSE.
+      io_parent->tag( `Link`
+          )->a( n = `text`
+                t = text
+          )->a( n = `press`
+                v = client->_event( val   = cv_event_quick_view
+                                    t_arg = lt_arg ) ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD render_quick_view_fields.
+
+    FIELD-SYMBOLS <lv_shown> TYPE any.
+
+    DATA(lv_count) = 0.
+    LOOP AT it_fields INTO DATA(ls_field).
+      UNASSIGN <lv_shown>.
+      ASSIGN COMPONENT ls_field-name OF STRUCTURE row TO <lv_shown>.
+      IF <lv_shown> IS NOT ASSIGNED OR ls_field-name = skip_field.
+        CONTINUE.
+      ENDIF.
+      lv_count = lv_count + 1.
+      IF lv_count > 12.
+        EXIT.
+      ENDIF.
+      DATA(lo_line) = io_parent->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiTinyMarginBottom` ).
+      lo_line->tag( `Label`
+          )->a( n = `text`
+                t = ls_field-label ).
+      DATA(lv_href) = get_semantic_href( is_field = ls_field
+                                         value    = <lv_shown> ).
+      IF lv_href IS NOT INITIAL.
+        lo_line->tag( `Link`
+            )->a( n = `text`
+                  t = get_quick_view_text( is_field = ls_field
+                                           row      = row )
+            )->a( n = `href`
+                  t = lv_href ).
+      ELSE.
+        lo_line->tag( `Text`
+            )->a( n = `text`
+                  t = get_quick_view_text( is_field = ls_field
+                                           row      = row ) ).
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_event_keys.
+
+    LOOP AT key_fields INTO DATA(lv_key_field).
+      APPEND VALUE #( name  = lv_key_field
+                      value = client->get_event_arg( index + sy-tabix - 1 ) ) TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_quick_view_text.
+
+    FIELD-SYMBOLS <lv_value> TYPE any.
+    FIELD-SYMBOLS <lv_text> TYPE any.
+    DATA lv_date TYPE d.
+    DATA lv_time TYPE t.
+
+    ASSIGN COMPONENT is_field-name OF STRUCTURE row TO <lv_value>.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    TRY.
+        IF is_field-is_boolean = abap_true.
+          result = COND #( WHEN <lv_value> = abap_true THEN get_text( cs_text-yes ) ELSE get_text( cs_text-no ) ).
+        ELSEIF is_field-type_kind = `DATS`.
+          lv_date = <lv_value>.
+          result = COND #( WHEN lv_date IS NOT INITIAL THEN |{ lv_date DATE = USER }| ).
+        ELSEIF is_field-type_kind = `TIMS`.
+          lv_time = <lv_value>.
+          result = |{ lv_time TIME = USER }|.
+        ELSE.
+          result = condense( |{ <lv_value> }| ).
+        ENDIF.
+      CATCH cx_root.
+        result = |{ <lv_value> }|.
+    ENDTRY.
+
+    "its text by @ObjectModel.text.element
+    IF is_field-text_element IS INITIAL.
+      RETURN.
+    ENDIF.
+    ASSIGN COMPONENT is_field-text_element OF STRUCTURE row TO <lv_text>.
+    IF sy-subrc <> 0 OR <lv_text> IS INITIAL.
+      RETURN.
+    ENDIF.
+    result = SWITCH #( is_field-text_arrangement
+      WHEN `TEXT_ONLY`     THEN |{ <lv_text> }|
+      WHEN `TEXT_LAST`     THEN |{ result } ({ <lv_text> })|
+      WHEN `TEXT_SEPARATE` THEN result
+      ELSE |{ <lv_text> } ({ result })| ).
+
+  ENDMETHOD.
+
+
+  METHOD show_quick_view.
+
+    FIELD-SYMBOLS <lt_targets> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_local> TYPE any.
+    DATA lt_values TYPE ty_t_name_value.
+    DATA lt_names TYPE string_table.
+    DATA lt_fields TYPE z2ui5_cl_rap_util=>ty_t_field_info.
+    DATA lv_shown TYPE abap_bool.
+
+    DATA(lv_by_id) = client->get_event_arg( ).
+    DATA(lv_association) = to_upper( client->get_event_arg( 3 ) ).
+    READ TABLE is_entity-associations INTO DATA(ls_assoc) WITH KEY name = lv_association.
+    IF sy-subrc <> 0 OR ls_assoc-conditions IS INITIAL OR lv_by_id IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    "the target by the association's ON condition
+    DATA(lv_target) = to_upper( ls_assoc-target ).
+    DATA(ls_target) = z2ui5_cl_rap_util=>read_entity( lv_target ).
+    LOOP AT ls_assoc-conditions INTO DATA(ls_condition).
+      UNASSIGN <lv_local>.
+      ASSIGN COMPONENT ls_condition-local OF STRUCTURE row TO <lv_local>.
+      IF <lv_local> IS NOT ASSIGNED OR NOT line_exists( ls_target-fields[ name = ls_condition-target ] ).
+        RETURN.
+      ENDIF.
+      APPEND VALUE #( name = ls_condition-target value = |{ <lv_local> }| ) TO lt_values.
+      APPEND ls_condition-target TO lt_names.
+    ENDLOOP.
+    DATA(lr_targets) = select_rows( entity_name = lv_target
+                                    where       = build_key_condition( lt_names )
+                                    host        = create_host( entity_name = lv_target
+                                                               values      = lt_values )
+                                    max_rows    = 1 ).
+    IF lr_targets IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_targets->* TO <lt_targets>.
+    READ TABLE <lt_targets> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_target>).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_view) = z2ui5_cl_ui5_view_builder=>factory( ).
+    DATA(lo_popover) = lo_view->ele( n  = `FragmentDefinition`
+                                      ns = `core`
+        )->a( n = `xmlns`
+              v = `sap.m`
+        )->a( n = `xmlns:core`
+              v = `sap.ui.core`
+        )->ele( `Popover`
+            )->a( n = `title`
+                  t = COND #( WHEN ls_target-header_info-type_name IS NOT INITIAL
+                              THEN ls_target-header_info-type_name
+                              ELSE replace( val = ls_assoc-name sub = `_` with = `` ) )
+            )->a( n = `placement`
+                  v = `Auto`
+            )->a( n = `contentWidth`
+                  v = `22rem` ).
+    DATA(lo_box) = lo_popover->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiSmallMargin` ).
+
+    "the record's title by its header info
+    IF ls_target-header_info-title_field IS NOT INITIAL.
+      READ TABLE ls_target-fields INTO DATA(ls_title_field) WITH KEY name = to_upper( ls_target-header_info-title_field ).
+      IF sy-subrc = 0.
+        lo_box->tag( `Title`
+            )->a( n = `text`
+                  t = get_quick_view_text( is_field = ls_title_field
+                                           row      = <ls_target> )
+            )->a( n = `class`
+                  v = `sapUiSmallMarginBottom` ).
+      ENDIF.
+    ENDIF.
+
+    "its #QUICK_VIEW facets - else what @Semantics calls contact data, else
+    "its line item
+    DATA(lv_skip) = to_upper( ls_target-header_info-title_field ).
+    LOOP AT ls_target-facets INTO DATA(ls_facet) WHERE purpose CS `QUICK_VIEW`.
+      CLEAR lt_fields.
+      IF ls_facet-type CS `IDENTIFICATION`.
+        LOOP AT ls_target-fields INTO DATA(ls_ident) WHERE is_identification = abap_true AND is_hidden = abap_false.
+          APPEND ls_ident TO lt_fields.
+        ENDLOOP.
+        SORT lt_fields BY identification_pos.
+      ELSE.
+        lt_fields = z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ls_target-fields
+                                                               qualifier = ls_facet-target_qualifier ).
+      ENDIF.
+      IF ls_facet-label IS NOT INITIAL AND lt_fields IS NOT INITIAL.
+        lo_box->tag( `Title`
+            )->a( n = `text`
+                  t = ls_facet-label
+            )->a( n = `level`
+                  v = `H6` ).
+      ENDIF.
+      render_quick_view_fields( io_parent   = lo_box
+                                it_fields   = lt_fields
+                                row         = <ls_target>
+                                skip_field  = lv_skip ).
+      lv_shown = abap_true.
+    ENDLOOP.
+    IF lv_shown = abap_false.
+      CLEAR lt_fields.
+      LOOP AT ls_target-fields INTO DATA(ls_contact) WHERE semantics_kind IS NOT INITIAL AND is_hidden = abap_false.
+        APPEND ls_contact TO lt_fields.
+      ENDLOOP.
+      IF lt_fields IS INITIAL.
+        LOOP AT ls_target-fields INTO DATA(ls_line) WHERE line_item_pos > 0 AND is_hidden = abap_false.
+          APPEND ls_line TO lt_fields.
+        ENDLOOP.
+        SORT lt_fields BY line_item_pos.
+      ENDIF.
+      render_quick_view_fields( io_parent   = lo_box
+                                it_fields   = lt_fields
+                                row         = <ls_target>
+                                skip_field  = lv_skip ).
+    ENDIF.
+
+    client->popover_display( xml   = lo_view->stringify( )
+                             by_id = lv_by_id ).
+
+  ENDMETHOD.
+
+
   METHOD render_chart_cell.
 
     DATA ls_measure TYPE z2ui5_cl_rap_util=>ty_s_field_info.
@@ -4404,7 +4766,12 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
             )->a( n = `showValue`
                   v = `true`
             )->a( n = `state`
-                  v = COND string( WHEN state IS NOT INITIAL THEN state ELSE `None` ) ).
+                  v = SWITCH string( state
+                                     WHEN `Success` THEN `Success`
+                                     WHEN `Warning` THEN `Warning`
+                                     WHEN `Error` THEN `Error`
+                                     WHEN `Information` THEN `Information`
+                                     ELSE `None` ) ).
     ENDCASE.
 
   ENDMETHOD.

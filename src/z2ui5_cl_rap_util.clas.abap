@@ -123,6 +123,9 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "added 2026-12: the action a #WITH_ACTION entry runs (dataAction,
         "upper case)
         action              TYPE string,
+        "added 2026-12: the association a #AS_CONTACT entry's value names
+        "(upper case)
+        contact             TYPE string,
       END OF ty_s_field_group.
 
     TYPES ty_t_field_group TYPE STANDARD TABLE OF ty_s_field_group WITH DEFAULT KEY.
@@ -327,6 +330,23 @@ CLASS z2ui5_cl_rap_util DEFINITION
         datapoint_title           TYPE string,
         "added 2026-12: @UI.dataPoint.maximumValue - the whole of a share
         datapoint_max_value       TYPE string,
+        "added 2026-12: what @Semantics says the field is - EMAIL, PHONE,
+        "NAME, STREET, CITY, ZIP, COUNTRY or ADDRESS_LABEL
+        semantics_kind            TYPE string,
+        "added 2026-12: @ObjectModel.foreignKey.association (upper case) -
+        "its target's #QUICK_VIEW facets open from the value
+        foreign_key_assoc         TYPE string,
+        "added 2026-12: @Semantics.nullValueIndicatorFor - the field this
+        "one says is null (upper case)
+        null_value_for            TYPE string,
+        "added 2026-12: @UI.dataPoint.hidden - true or the field that hides
+        "the data point per record
+        datapoint_hidden          TYPE string,
+        "added 2026-12: the association of a #AS_CONTACT entry - of the
+        "@UI.fieldGroup / @UI.identification entry shown (set by the object
+        "page, like entry_type) and of the column (@UI.lineItem)
+        entry_contact             TYPE string,
+        line_item_contact         TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -2919,6 +2939,40 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-datapoint_title = strip_quotes( lv_val ).
         WHEN `UI.DATAPOINT.MAXIMUMVALUE`.
           cs_field-datapoint_max_value = condense( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.HIDDEN`.
+          cs_field-datapoint_hidden = hidden_value( lv_val ).
+        WHEN `OBJECTMODEL.FOREIGNKEY.ASSOCIATION`.
+          cs_field-foreign_key_assoc = to_upper( strip_quotes( lv_val ) ).
+        WHEN `SEMANTICS.NULLVALUEINDICATORFOR`.
+          cs_field-null_value_for = to_upper( strip_quotes( lv_val ) ).
+        WHEN `SEMANTICS.EMAIL.ADDRESS`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `EMAIL`.
+          ENDIF.
+        WHEN `SEMANTICS.NAME.FULLNAME`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `NAME`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.STREET`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `STREET`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.CITY`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `CITY`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.ZIPCODE`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `ZIP`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.COUNTRY`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `COUNTRY`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.LABEL`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `ADDRESS_LABEL`.
+          ENDIF.
         WHEN `SEMANTICS.USER.CREATEDBY`.
           IF is_true( lv_val ).
             cs_field-admin_field = `CREATED_BY`.
@@ -3009,6 +3063,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         ENDIF.
       ENDIF.
 
+      "@Semantics.eMail.type: [#PREF] and @Semantics.telephone.type:
+      "[#CELL] - arrays (since 2026-12)
+      IF lv_key CP `SEMANTICS.EMAIL.TYPE*`.
+        cs_field-semantics_kind = `EMAIL`.
+      ELSEIF lv_key CP `SEMANTICS.TELEPHONE.TYPE*`.
+        cs_field-semantics_kind = `PHONE`.
+      ENDIF.
+
       "@ObjectModel.text.element: ['Name'] - an array of one
       IF lv_key CP `OBJECTMODEL.TEXT.ELEMENT*`.
         cs_field-text_element = to_upper( strip_quotes( lv_val ) ).
@@ -3097,6 +3159,7 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       cs_field-line_item_crit_field = ls_line_item-criticality.
       cs_field-line_item_type = ls_line_item-type.
       cs_field-line_item_action = ls_line_display-action.
+      cs_field-line_item_contact = ls_line_display-contact.
       cs_field-line_item_url = to_upper( strip_quotes(
           get_entry_value( it_entries = lt_entries idx = lv_idx prop = `URL` ) ) ).
       cs_field-line_item_target = to_upper( strip_quotes(
@@ -6541,6 +6604,11 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     cs_entry-action = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
                                                                idx        = idx
                                                                prop       = `DATAACTION` ) ) ).
+    IF cs_entry-type = `AS_CONTACT`.
+      cs_entry-contact = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
+                                                                  idx        = idx
+                                                                  prop       = `VALUE` ) ) ).
+    ENDIF.
 
   ENDMETHOD.
 

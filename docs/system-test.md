@@ -28,7 +28,7 @@ for now, see README "Changes", 2026-11), start
       `ENQUEUE_E_TABLE`); the annotation service is still called dynamically
       there. Then section 2 and a table write (section 6) once more
 - [ ] the text pool of `z2ui5_cl_rap_floorplan` arrived (SE24 > Goto > Text
-      Elements, 101 entries); an English logon shows its texts
+      Elements, 102 entries); an English logon shows its texts
 - [ ] **unverified syntax**: `z2ui5_cl_rap_eml_perm` (`GET PERMISSIONS
       OPERATIONS ... FAILED ... REPORTED`, operand `ABP_BEHV_PERMISSIONS_TAB`),
       `z2ui5_cl_rap_eml_read` (`READ ENTITIES OPERATIONS ... FAILED ...
@@ -593,3 +593,81 @@ in metadata extensions (e.g. the flight reference scenario).
 - [ ] a database table: read-only, no Edit, `write_table_row` answers
       "read-only"
 - [ ] the texts of the text pool arrive (English and the built-in German)
+
+## 13 · The RAP Generator's business objects (2026-12)
+
+Generate a business object with
+[cloud-abap-rap](https://github.com/SAP-samples/cloud-abap-rap) (draft, a
+root and a child, the "Add Child" actions it creates) and open its
+projection with the list report.
+
+- [ ] the list shows the new record you created and left without activating
+      on top (`~NEW_DRAFTS` in `z2ui5_t_31`); after activating or discarding
+      it is gone
+- [ ] a dropdown whose value help is a field list of the generator (a custom
+      entity with a FILTER binding on the data source) lists the values of
+      the record's data source, and changes when the data source changes
+- [ ] in edit mode the "Add Child" action runs on the draft, the new child is
+      in the table, Save activates root and child together
+- [ ] a child row opened while the root is edited opens in the root's draft;
+      Back returns to the root still in edit mode, nothing activated
+- [ ] an action that creates a record and its children opens the created
+      root (not one of its children)
+- [ ] a `#WITH_URL` entry is a link; a URL `javascript:...` stays text
+
+## 14 · The Fiori feature showcase (2026-12)
+
+Pull [abap-platform-fiori-feature-showcase](https://github.com/SAP-samples/abap-platform-fiori-feature-showcase),
+run its data generator, open `/DMO/FSA_C_ROOTTP` with the list report.
+Most sections carry a search term `#...` in their label - the items below
+name them.
+
+- [ ] list: `#DataPointRatingTable` stars, `#DataPointProgressTable`
+      progress, `#BulletMicroChartTable` / `#RadialMicroChartTable` as a
+      progress against the target, `#ContactInLineItem` a link with the
+      contact's popover, `#WithActionInLineItem` runs the action on the row,
+      the file column downloads; adapt filters shows the groups
+      `#FilterGrouping`
+- [ ] header: `#HeaderFacet` data point, `#HeaderCollectionFacet` blocks
+      with `#HeaderFieldGroup`, `#DataPointRating`, `#DataPointProgress`,
+      `#AddressFacet` (street, zip code, city, country of `_Contact`), the
+      charts (`#BulletMicroChart`, `#RadialMicroChart`, `#HarveyMicroChart`
+      as progress; `#AreaMicroChart`, `#LineMicroChart`, `#ColumnMicroChart`,
+      `#StackedBarMicroChart`, `#ComparisonMicroChart` as bars per row of
+      `_Chart`), `#ContactInHeader` opens the contact
+- [ ] `#NestedTabs`: the collection `#OPSection` with three titled blocks,
+      `#DatapointHidden` (Email and Telephone as `mailto:`/`tel:` links;
+      hidden when the record's `UpdateHidden` is set), `#TimeAndDate` with
+      the time stamp in its zone and the IANA code, `#MicroChartDataSection`
+      with `#Preview` behind "show more"
+- [ ] `#HidingContent` appears only in edit mode; its rating can be clicked
+- [ ] `#ConnectedFields` shows "value / target" under its group label, two
+      inputs in edit mode
+- [ ] `#OPTable`: the child table by its presentation variant (columns,
+      order, at most `maxItems` rows before "more"); the child's
+      `CriticalityCode` opens the quick view `#QuickViewNullValueIndicator`
+- [ ] `#NavigationSection`: the field group `data` of `_Navigation`; its
+      country opens the quick view of `_Country` if `I_Country` has one
+- [ ] `#RAPTreeviewSection`: the folders as an indented tree
+- [ ] `#OPHeaderAction` in the header, `#OPDetermineAction` in the footer;
+      the side effects `#SideEffectsSection` refresh the fields - the
+      determine actions only with `get_determine_actions` of an extension
+      (the BDEF is not read)
+- [ ] create: the defaults of `GetDefaultsForCreate`; a child row added
+      takes those of its association's default function
+- [ ] the collective value help of the country (`/DMO/FSA_D_CountryCVH`)
+      offers its alternatives; a value not in a `useForValidation` value
+      help is refused on save
+
+To clarify on a system - written from the samples, not verified:
+
+- [ ] the action `overwriteTimezone` has a deep parameter
+      (`/DMO/FSA_D_OverwriteTimezoneP` with a BDEF of its own): the action
+      dialog shows its flat fields only - note what happens
+- [ ] the static action `updateChart` of `_Chart` (an action of a chart,
+      `#ChartSection` is commented out in the sample): not offered
+- [ ] the section `#RecommendedDataTypesSection`: each data type shows (UUID,
+      decimals, dates, times, time stamps, booleans, strings) - note one that
+      does not
+- [ ] CDS simple types (`define type`): the label and the value help of a
+      field typed with one arrive

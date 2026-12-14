@@ -66,7 +66,28 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "without an annotated one (name the value, value its text)
         text_element       TYPE string,
         fixed_values       TYPE ty_t_name_value,
+        "added 2026-12: the definition's qualifier and label, and
+        "useForValidation - a value the value help does not have is refused
+        qualifier          TYPE string,
+        label              TYPE string,
+        use_for_validation TYPE abap_bool,
       END OF ty_s_value_help.
+
+    "! every @Consumption.valueHelpDefinition of a field (since 2026-12)
+    TYPES ty_t_value_help TYPE STANDARD TABLE OF ty_s_value_help WITH DEFAULT KEY.
+
+    " one @UI.connectedFields entry of a field (since 2026-12): the group
+    " (qualifier) it belongs to, the group's label, the name the template
+    " calls the field by and the template - {name} for each field
+    TYPES:
+      BEGIN OF ty_s_connected_field,
+        qualifier   TYPE string,
+        group_label TYPE string,
+        name        TYPE string,
+        template    TYPE string,
+      END OF ty_s_connected_field.
+
+    TYPES ty_t_connected_field TYPE STANDARD TABLE OF ty_s_connected_field WITH DEFAULT KEY.
 
     " one @UI.lineItem entry of a field that is no action (added 2026-10,
     " third round) - the unqualified and the qualified ones; a qualified
@@ -108,6 +129,19 @@ CLASS z2ui5_cl_rap_util DEFINITION
         crit_representation TYPE string,
         importance          TYPE string,
         hidden              TYPE string,
+        "added 2026-12: the entry's type without # (WITH_URL, ...) and the
+        "field that holds its URL (url, upper case)
+        type                TYPE string,
+        url                 TYPE string,
+        "added 2026-12: the action a #WITH_ACTION entry runs (dataAction,
+        "upper case)
+        action              TYPE string,
+        "added 2026-12: the association a #AS_CONTACT entry's value names
+        "(upper case)
+        contact             TYPE string,
+        "added 2026-12: the @UI.connectedFields group an
+        "#AS_CONNECTED_FIELDS entry shows (valueQualifier)
+        value_qualifier     TYPE string,
       END OF ty_s_field_group.
 
     TYPES ty_t_field_group TYPE STANDARD TABLE OF ty_s_field_group WITH DEFAULT KEY.
@@ -283,6 +317,57 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "SSTRING) - a LOB, which ABAP SQL neither UPPERs nor LIKEs, so it
         "is not searched; set where the DDIC field list is read (on premise)
         is_lob_string             TYPE abap_bool,
+        "added 2026-12: the type and the URL field of the @UI.fieldGroup /
+        "@UI.identification entry the field is shown by (set by the object
+        "page, like entry_criticality) - #WITH_URL a link
+        entry_type                TYPE string,
+        entry_url                 TYPE string,
+        "added 2026-12: @Semantics.timeZone - the field holds a time zone;
+        "@Semantics.timeZoneReference - the field of the time zone a time
+        "stamp is shown in (upper case)
+        is_time_zone              TYPE abap_bool,
+        time_zone_ref             TYPE string,
+        "added 2026-12: every @Consumption.valueHelpDefinition (value_help
+        "is the first) - the alternatives of a collective value help - and
+        "@UI.valueCriticality: name a value, value its criticality (0-3, 5)
+        value_helps               TYPE ty_t_value_help,
+        value_criticality         TYPE ty_t_name_value,
+        "added 2026-12: the action of a #WITH_ACTION entry - of the
+        "@UI.fieldGroup / @UI.identification entry shown (set by the
+        "object page, like entry_type) and of the column (@UI.lineItem)
+        entry_action              TYPE string,
+        line_item_action          TYPE string,
+        "added 2026-12: @UI.dataPoint.visualization (RATING, PROGRESS, ...),
+        "its targetValue - a number - or targetValueElement - a field
+        "(upper case) - and its title
+        datapoint_visualization   TYPE string,
+        datapoint_target_value    TYPE string,
+        datapoint_target_field    TYPE string,
+        datapoint_title           TYPE string,
+        "added 2026-12: @UI.dataPoint.maximumValue - the whole of a share
+        datapoint_max_value       TYPE string,
+        "added 2026-12: what @Semantics says the field is - EMAIL, PHONE,
+        "NAME, STREET, CITY, ZIP, COUNTRY or ADDRESS_LABEL
+        semantics_kind            TYPE string,
+        "added 2026-12: @ObjectModel.foreignKey.association (upper case) -
+        "its target's #QUICK_VIEW facets open from the value
+        foreign_key_assoc         TYPE string,
+        "added 2026-12: @Semantics.nullValueIndicatorFor - the field this
+        "one says is null (upper case)
+        null_value_for            TYPE string,
+        "added 2026-12: @UI.dataPoint.hidden - true or the field that hides
+        "the data point per record
+        datapoint_hidden          TYPE string,
+        "added 2026-12: the association of a #AS_CONTACT entry - of the
+        "@UI.fieldGroup / @UI.identification entry shown (set by the object
+        "page, like entry_type) and of the column (@UI.lineItem)
+        entry_contact             TYPE string,
+        line_item_contact         TYPE string,
+        "added 2026-12: @UI.connectedFields of the field, and the group an
+        "#AS_CONNECTED_FIELDS entry shows (set by the object page, like
+        "entry_type)
+        connected_fields          TYPE ty_t_connected_field,
+        entry_value_qualifier     TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -300,6 +385,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         purpose          TYPE string,
         "association of a #LINEITEM_REFERENCE facet (added 2026-09)
         target_element   TYPE string,
+        "added 2026-12: @UI.facet.hidden - a path, true or false - and
+        "isPartOfPreview: false, the facet behind the "show more" of its
+        "subsection
+        hidden           TYPE string,
+        not_in_preview   TYPE abap_bool,
       END OF ty_s_facet.
 
     TYPES ty_t_facet TYPE STANDARD TABLE OF ty_s_facet WITH DEFAULT KEY.
@@ -473,6 +563,9 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "a #FOR_INTENT_BASED_NAVIGATION entry - the parameters (element)
         "the selected rows' fields (local_element) fill
         sem_object_bindings TYPE ty_t_additional_binding,
+        "added 2026-12: determining: true - the object page puts the button
+        "into its footer
+        determining         TYPE abap_bool,
       END OF ty_s_action.
 
     TYPES ty_t_action TYPE STANDARD TABLE OF ty_s_action WITH DEFAULT KEY.
@@ -732,6 +825,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "added 2026-10, third round (object page): the entries whose value
         "is an association path - a MultiInput of the child's values
         path_fields       TYPE ty_t_path_field,
+        "added 2026-12: a collective value help (@ObjectModel.
+        "collectiveValueHelp.for.element, upper case; * by its
+        "modelingPattern alone) - the value help definitions of that element
+        "are the value helps to choose from
+        collective_for    TYPE string,
       END OF ty_s_entity_info.
 
     "======= READING TYPES (added 2026-10, third round) =======
@@ -1620,6 +1718,33 @@ CLASS z2ui5_cl_rap_util DEFINITION
         qualifier     TYPE string OPTIONAL
       RETURNING
         VALUE(result) TYPE ty_t_field_info.
+
+    "! a URL a record holds may be a link's target: not empty and not a
+    "! script (javascript:, vbscript:, data:) - a link is a click away from
+    "! running it (since 2026-12)
+    CLASS-METHODS is_safe_url
+      IMPORTING
+        url           TYPE string
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! a criticality as its number: #NEGATIVE 1, #CRITICAL 2, #POSITIVE 3,
+    "! #INFORMATION 5, #NEUTRAL 0 - a number stays; empty for anything else
+    "! (since 2026-12)
+    CLASS-METHODS criticality_level
+      IMPORTING
+        val           TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! the criticality @UI.valueCriticality gives value: its number, empty
+    "! when none names it (since 2026-12)
+    CLASS-METHODS get_value_criticality
+      IMPORTING
+        it_values     TYPE ty_t_name_value
+        value         TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! the binding that maps a criticality field (0-3, 5) to what kind
     "! needs: STATE a sap.ui.core.ValueState (5 Information), ICON the icon
@@ -2663,7 +2788,13 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_entity-delete_hidden = hidden_value( lv_val ).
         WHEN `OBJECTMODEL.QUERY.IMPLEMENTEDBY`.
           cs_entity-query_class = annotation_class( lv_val ).
+        WHEN `OBJECTMODEL.COLLECTIVEVALUEHELP.FOR.ELEMENT`.
+          cs_entity-collective_for = to_upper( strip_quotes( lv_val ) ).
       ENDCASE.
+      IF lv_key CP `OBJECTMODEL.MODELINGPATTERN*` AND to_upper( lv_val ) CS `COLLECTIVE_VALUE_HELP`
+        AND cs_entity-collective_for IS INITIAL.
+        cs_entity-collective_for = `*`.
+      ENDIF.
       IF lv_key CP `OBJECTMODEL.SEMANTICKEY*`.
         APPEND to_upper( strip_quotes( lv_val ) ) TO cs_entity-semantic_key.
       ENDIF.
@@ -2819,6 +2950,50 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-datapoint_qualifier = strip_quotes( lv_val ).
         WHEN `UI.DATAPOINT.CRITICALITY`.
           cs_field-datapoint_crit_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.VISUALIZATION`.
+          cs_field-datapoint_visualization = to_upper( replace( val = strip_quotes( lv_val ) sub = `#` with = `` ) ).
+        WHEN `UI.DATAPOINT.TARGETVALUE`.
+          cs_field-datapoint_target_value = condense( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.TARGETVALUEELEMENT`.
+          cs_field-datapoint_target_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.TITLE`.
+          cs_field-datapoint_title = strip_quotes( lv_val ).
+        WHEN `UI.DATAPOINT.MAXIMUMVALUE`.
+          cs_field-datapoint_max_value = condense( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.HIDDEN`.
+          cs_field-datapoint_hidden = hidden_value( lv_val ).
+        WHEN `OBJECTMODEL.FOREIGNKEY.ASSOCIATION`.
+          cs_field-foreign_key_assoc = to_upper( strip_quotes( lv_val ) ).
+        WHEN `SEMANTICS.NULLVALUEINDICATORFOR`.
+          cs_field-null_value_for = to_upper( strip_quotes( lv_val ) ).
+        WHEN `SEMANTICS.EMAIL.ADDRESS`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `EMAIL`.
+          ENDIF.
+        WHEN `SEMANTICS.NAME.FULLNAME`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `NAME`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.STREET`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `STREET`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.CITY`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `CITY`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.ZIPCODE`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `ZIP`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.COUNTRY`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `COUNTRY`.
+          ENDIF.
+        WHEN `SEMANTICS.ADDRESS.LABEL`.
+          IF is_true( lv_val ).
+            cs_field-semantics_kind = `ADDRESS_LABEL`.
+          ENDIF.
         WHEN `SEMANTICS.USER.CREATEDBY`.
           IF is_true( lv_val ).
             cs_field-admin_field = `CREATED_BY`.
@@ -2886,6 +3061,10 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-is_semantic_text = is_true( lv_val ).
         WHEN `SEMANTICS.LANGUAGE`.
           cs_field-is_language = is_true( lv_val ).
+        WHEN `SEMANTICS.TIMEZONE`.
+          cs_field-is_time_zone = is_true( lv_val ).
+        WHEN `SEMANTICS.TIMEZONEREFERENCE`.
+          cs_field-time_zone_ref = to_upper( strip_quotes( lv_val ) ).
         WHEN `CONSUMPTION.HIDDEN`.
           IF is_true( lv_val ).
             cs_field-is_consumption_hidden = abap_true.
@@ -2903,6 +3082,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         IF lv_mime IS NOT INITIAL AND NOT line_exists( cs_field-lob_mime_types[ table_line = lv_mime ] ).
           APPEND lv_mime TO cs_field-lob_mime_types.
         ENDIF.
+      ENDIF.
+
+      "@Semantics.eMail.type: [#PREF] and @Semantics.telephone.type:
+      "[#CELL] - arrays (since 2026-12)
+      IF lv_key CP `SEMANTICS.EMAIL.TYPE*`.
+        cs_field-semantics_kind = `EMAIL`.
+      ELSEIF lv_key CP `SEMANTICS.TELEPHONE.TYPE*`.
+        cs_field-semantics_kind = `PHONE`.
       ENDIF.
 
       "@ObjectModel.text.element: ['Name'] - an array of one
@@ -2992,6 +3179,8 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       cs_field-line_item_label = ls_line_item-label.
       cs_field-line_item_crit_field = ls_line_item-criticality.
       cs_field-line_item_type = ls_line_item-type.
+      cs_field-line_item_action = ls_line_display-action.
+      cs_field-line_item_contact = ls_line_display-contact.
       cs_field-line_item_url = to_upper( strip_quotes(
           get_entry_value( it_entries = lt_entries idx = lv_idx prop = `URL` ) ) ).
       cs_field-line_item_target = to_upper( strip_quotes(
@@ -3077,6 +3266,24 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       cs_field-field_group_pos = cs_field-field_groups[ 1 ]-position.
     ENDIF.
 
+    "======= @UI.connectedFields (since 2026-12) =======
+    lt_entries = get_entries( it_annos = it_annos prefix = `UI.CONNECTEDFIELDS` ).
+    DATA lv_connected_idx TYPE i.
+    LOOP AT lt_entries INTO DATA(ls_connected_entry).
+      IF ls_connected_entry-idx = lv_connected_idx.
+        CONTINUE.
+      ENDIF.
+      lv_connected_idx = ls_connected_entry-idx.
+      DATA(ls_connected) = VALUE ty_s_connected_field(
+        qualifier   = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `QUALIFIER` ) )
+        group_label = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `GROUPLABEL` ) )
+        name        = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `NAME` ) )
+        template    = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `TEMPLATE` ) ) ).
+      IF ls_connected-qualifier IS NOT INITIAL AND ls_connected-name IS NOT INITIAL.
+        APPEND ls_connected TO cs_field-connected_fields.
+      ENDIF.
+    ENDLOOP.
+
     "======= @UI.dataPoint (array form) =======
     lt_entries = get_entries( it_annos = it_annos prefix = `UI.DATAPOINT` ).
     IF lt_entries IS NOT INITIAL AND lt_entries[ 1 ]-idx > 0.
@@ -3087,6 +3294,26 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       DATA(lv_dp_crit) = strip_quotes( get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `CRITICALITY` ) ).
       IF lv_dp_crit IS NOT INITIAL.
         cs_field-datapoint_crit_field = to_upper( lv_dp_crit ).
+      ENDIF.
+      DATA(lv_dp_visual) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `VISUALIZATION` ).
+      IF lv_dp_visual IS NOT INITIAL.
+        cs_field-datapoint_visualization = to_upper( replace( val = strip_quotes( lv_dp_visual ) sub = `#` with = `` ) ).
+      ENDIF.
+      DATA(lv_dp_target) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `TARGETVALUE` ).
+      IF lv_dp_target IS NOT INITIAL.
+        cs_field-datapoint_target_value = condense( strip_quotes( lv_dp_target ) ).
+      ENDIF.
+      DATA(lv_dp_target_field) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `TARGETVALUEELEMENT` ).
+      IF lv_dp_target_field IS NOT INITIAL.
+        cs_field-datapoint_target_field = to_upper( strip_quotes( lv_dp_target_field ) ).
+      ENDIF.
+      DATA(lv_dp_title) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `TITLE` ).
+      IF lv_dp_title IS NOT INITIAL.
+        cs_field-datapoint_title = strip_quotes( lv_dp_title ).
+      ENDIF.
+      DATA(lv_dp_max) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `MAXIMUMVALUE` ).
+      IF lv_dp_max IS NOT INITIAL.
+        cs_field-datapoint_max_value = condense( strip_quotes( lv_dp_max ) ).
       ENDIF.
     ENDIF.
 
@@ -3105,6 +3332,45 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
                                                                     idx        = lv_idx
                                                                     prop       = `ADDITIONALBINDING` ).
     ENDIF.
+
+    "every definition - the first is value_help (since 2026-12)
+    DATA lv_vh_idx TYPE i.
+    LOOP AT lt_entries INTO DATA(ls_vh_entry).
+      IF ls_vh_entry-idx = lv_vh_idx.
+        CONTINUE.
+      ENDIF.
+      lv_vh_idx = ls_vh_entry-idx.
+      APPEND VALUE #(
+        entity_name        = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `ENTITY.NAME` ) ) )
+        element            = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `ENTITY.ELEMENT` ) ) )
+        additional_binding = get_nested_bindings( it_entries = lt_entries
+                                                  idx        = lv_vh_idx
+                                                  prop       = `ADDITIONALBINDING` )
+        qualifier          = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `QUALIFIER` ) )
+        label              = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `LABEL` ) )
+        use_for_validation = is_true( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `USEFORVALIDATION` ) ) )
+        TO cs_field-value_helps.
+    ENDLOOP.
+    IF cs_field-value_helps IS NOT INITIAL.
+      cs_field-value_help-qualifier = cs_field-value_helps[ 1 ]-qualifier.
+      cs_field-value_help-label = cs_field-value_helps[ 1 ]-label.
+      cs_field-value_help-use_for_validation = cs_field-value_helps[ 1 ]-use_for_validation.
+    ENDIF.
+
+    "======= @UI.valueCriticality (since 2026-12) =======
+    lt_entries = get_entries( it_annos = it_annos prefix = `UI.VALUECRITICALITY` ).
+    DATA lv_vc_idx TYPE i.
+    LOOP AT lt_entries INTO DATA(ls_vc_entry).
+      IF ls_vc_entry-idx = lv_vc_idx.
+        CONTINUE.
+      ENDIF.
+      lv_vc_idx = ls_vc_entry-idx.
+      DATA(lv_vc_level) = criticality_level( get_entry_value( it_entries = lt_entries idx = lv_vc_idx prop = `CRITICALITY` ) ).
+      IF lv_vc_level IS NOT INITIAL.
+        APPEND VALUE #( name  = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vc_idx prop = `VALUE` ) )
+                        value = lv_vc_level ) TO cs_field-value_criticality.
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -3126,7 +3392,9 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         target_qualifier = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TARGETQUALIFIER` ) )
         position         = to_int( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `POSITION` ) )
         purpose          = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `PURPOSE` ) )
-        target_element   = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TARGETELEMENT` ) ) ) ).
+        target_element   = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TARGETELEMENT` ) ) )
+        hidden           = hidden_value( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `HIDDEN` ) )
+        not_in_preview   = xsdbool( to_upper( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `ISPARTOFPREVIEW` ) ) CS `FALSE` ) ).
       IF ls_facet-id IS INITIAL.
         ls_facet-id = |FACET_{ lines( ct_facet ) + 1 }|.
       ENDIF.
@@ -3135,6 +3403,18 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       ENDIF.
       APPEND ls_facet TO ct_facet.
     ENDLOOP.
+
+    "a facet of a header collection is header content, whatever its own
+    "purpose says - collections nest, so a few rounds (since 2026-12)
+    DATA ls_parent TYPE ty_s_facet.
+    DO 4 TIMES.
+      LOOP AT ct_facet ASSIGNING FIELD-SYMBOL(<ls_child>) WHERE parent_id IS NOT INITIAL.
+        READ TABLE ct_facet INTO ls_parent WITH KEY id = <ls_child>-parent_id.
+        IF sy-subrc = 0 AND ls_parent-purpose CS `HEADER` AND <ls_child>-purpose NS `HEADER`.
+          <ls_child>-purpose = ls_parent-purpose.
+        ENDIF.
+      ENDLOOP.
+    ENDDO.
 
   ENDMETHOD.
 
@@ -3194,6 +3474,7 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       ls_action-invocation_grouping = to_upper( replace( val = lv_grouping sub = `#` with = `` ) ).
       DATA(lv_crit) = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `CRITICALITY` ) ).
       ls_action-criticality = to_upper( replace( val = lv_crit sub = `#` with = `` ) ).
+      ls_action-determining = is_true( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `DETERMINING` ) ).
       "a navigation: named after its target, never the name of an action
       IF lv_type CS `FOR_INTENT_BASED_NAVIGATION`.
         ls_action-semantic_object = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `SEMANTICOBJECT` ) ).
@@ -6351,6 +6632,27 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     cs_entry-hidden = hidden_value( get_entry_value( it_entries = it_entries
                                                      idx        = idx
                                                      prop       = `HIDDEN` ) ).
+    cs_entry-type = to_upper( replace( val  = strip_quotes( get_entry_value( it_entries = it_entries
+                                                                            idx        = idx
+                                                                            prop       = `TYPE` ) )
+                                       sub  = `#`
+                                       with = `` ) ).
+    cs_entry-url = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
+                                                            idx        = idx
+                                                            prop       = `URL` ) ) ).
+    cs_entry-action = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
+                                                               idx        = idx
+                                                               prop       = `DATAACTION` ) ) ).
+    IF cs_entry-type = `AS_CONNECTED_FIELDS`.
+      cs_entry-value_qualifier = strip_quotes( get_entry_value( it_entries = it_entries
+                                                                idx        = idx
+                                                                prop       = `VALUEQUALIFIER` ) ).
+    ENDIF.
+    IF cs_entry-type = `AS_CONTACT`.
+      cs_entry-contact = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
+                                                                  idx        = idx
+                                                                  prop       = `VALUE` ) ) ).
+    ENDIF.
 
   ENDMETHOD.
 
@@ -6742,6 +7044,45 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     ENDLOOP.
     SORT result STABLE BY line_item_pos.
 
+  ENDMETHOD.
+
+
+  METHOD is_safe_url.
+    "the scheme as a browser reads it: blanks and control characters
+    "inside it do not count
+    DATA(lv_url) = to_lower( url ).
+    REPLACE ALL OCCURRENCES OF ` ` IN lv_url WITH ``.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>horizontal_tab IN lv_url WITH ``.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>newline IN lv_url WITH ``.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>cr_lf(1) IN lv_url WITH ``.
+    IF lv_url IS INITIAL.
+      RETURN.
+    ENDIF.
+    result = xsdbool( NOT ( lv_url CP `javascript:*` OR lv_url CP `vbscript:*` OR lv_url CP `data:*` ) ).
+  ENDMETHOD.
+
+
+  METHOD criticality_level.
+    DATA(lv_level) = to_upper( replace( val  = strip_quotes( condense( val ) )
+                                        sub  = `#`
+                                        with = `` ) ).
+    result = SWITCH #( lv_level
+      WHEN `NEGATIVE` OR `1` THEN `1`
+      WHEN `CRITICAL` OR `2` THEN `2`
+      WHEN `POSITIVE` OR `3` THEN `3`
+      WHEN `INFORMATION` OR `5` THEN `5`
+      WHEN `NEUTRAL` OR `0` THEN `0` ).
+  ENDMETHOD.
+
+
+  METHOD get_value_criticality.
+    DATA(lv_value) = condense( value ).
+    LOOP AT it_values INTO DATA(ls_value).
+      IF condense( ls_value-name ) = lv_value.
+        result = ls_value-value.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 

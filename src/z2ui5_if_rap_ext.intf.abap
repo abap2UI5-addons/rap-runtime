@@ -167,6 +167,19 @@ INTERFACE z2ui5_if_rap_ext
     CHANGING
       fields      TYPE string_table.
 
+  "! the determine actions of entity_name to run in the draft after a
+  "! change (BDEF side effects { determine action ... executed on ...
+  "! }; the BDEF source is not read): name the field whose change runs it
+  "! - or a composition (_Child): a row of it added or deleted, * every
+  "! change - value the determine action. The page shows what they
+  "! changed and their messages (since 2026-12)
+  METHODS get_determine_actions DEFAULT IGNORE
+    IMPORTING
+      floorplan   TYPE string
+      entity_name TYPE string
+    CHANGING
+      actions     TYPE z2ui5_cl_rap_util=>ty_t_name_value.
+
   "! a section of the change documents of a record of entity_name: entity
   "! is the CDS entity of its change documents (none: no section), filter
   "! its fields with the field of the record whose value they must have

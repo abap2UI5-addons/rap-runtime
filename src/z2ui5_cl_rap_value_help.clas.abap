@@ -36,6 +36,8 @@ CLASS z2ui5_cl_rap_value_help DEFINITION
         search  TYPE string VALUE `VH_SEARCH`,
         "added 2026-10: Go of the filter bar
         go      TYPE string VALUE `VH_GO`,
+        "added 2026-12: another value help of a collective one chosen
+        alternative TYPE string VALUE `VH_ALTERNATIVE`,
       END OF cs_event.
 
     " a filter field of the dialog - one per @UI.selectionField
@@ -48,6 +50,18 @@ CLASS z2ui5_cl_rap_value_help DEFINITION
 
     TYPES ty_t_filter TYPE STANDARD TABLE OF ty_s_filter WITH EMPTY KEY.
 
+    "one value help of a collective value help (since 2026-12): name its
+    "key, label what the user chooses it by, filters its restriction
+    TYPES:
+      BEGIN OF ty_s_alternative,
+        name        TYPE string,
+        label       TYPE string,
+        entity_name TYPE string,
+        element     TYPE string,
+        filters     TYPE ty_t_name_value,
+      END OF ty_s_alternative.
+    TYPES ty_t_alternative TYPE STANDARD TABLE OF ty_s_alternative WITH EMPTY KEY.
+
     METHODS constructor
       IMPORTING
         cds_view_name TYPE clike
@@ -56,7 +70,10 @@ CLASS z2ui5_cl_rap_value_help DEFINITION
         max_rows      TYPE i DEFAULT 200
         multi_select  TYPE abap_bool DEFAULT abap_false
         filters       TYPE ty_t_name_value OPTIONAL
-        search        TYPE string OPTIONAL.
+        search        TYPE string OPTIONAL
+        "added 2026-12: the value helps of a collective value help - the
+        "first is shown, the user chooses another
+        alternatives  TYPE ty_t_alternative OPTIONAL.
 
     "! the first selected row, typed as the entity
     METHODS result
@@ -108,6 +125,10 @@ CLASS z2ui5_cl_rap_value_help DEFINITION
     DATA mt_filter TYPE ty_t_filter.
     "! the search field of the filter bar
     DATA mv_filter_search TYPE string.
+    "! the value helps of a collective value help to choose from (name the
+    "! key, value the label) and the chosen one (since 2026-12)
+    DATA mt_alternative_items TYPE ty_t_name_value.
+    DATA mv_alternative TYPE string.
 
   PROTECTED SECTION.
     DATA mv_cds_view   TYPE string.
@@ -122,6 +143,14 @@ CLASS z2ui5_cl_rap_value_help DEFINITION
     DATA mv_search     TYPE string.
     DATA mt_result_values TYPE string_table.
     DATA mv_load_error TYPE string.
+    DATA mt_alternatives TYPE ty_t_alternative.
+
+    "! the entity of the value help read: its filter fields and the element
+    "! it returns (since 2026-12, from the start of main)
+    METHODS prepare_entity.
+
+    "! the value help mv_alternative names shown instead (since 2026-12)
+    METHODS switch_alternative.
 
     "! subclass hook - called for every event the floorplan itself does
     "! not handle, exactly like the event branch of a hand-written app
@@ -168,34 +197,21 @@ CLASS z2ui5_cl_rap_value_help IMPLEMENTATION.
     mv_multi = multi_select.
     mt_filters = filters.
     mv_search = search.
+    mt_alternatives = alternatives.
+    LOOP AT mt_alternatives INTO DATA(ls_alternative).
+      APPEND VALUE #( name  = ls_alternative-name
+                      value = ls_alternative-label ) TO mt_alternative_items.
+    ENDLOOP.
+    IF mt_alternative_items IS NOT INITIAL.
+      mv_alternative = mt_alternative_items[ 1 ]-name.
+    ENDIF.
   ENDMETHOD.
 
 
   METHOD z2ui5_if_app~main.
 
     IF client->check_on_init( ).
-      ms_entity = z2ui5_cl_rap_util=>read_entity( mv_cds_view ).
-      adjust_entity( CHANGING cs_entity = ms_entity ).
-      IF mv_title IS INITIAL.
-        mv_title = COND #( WHEN ms_entity-header_info-type_name_plural IS NOT INITIAL
-                           THEN ms_entity-header_info-type_name_plural
-                           ELSE ms_entity-name ).
-      ENDIF.
-      LOOP AT ms_entity-fields INTO DATA(ls_field)
-        WHERE is_selection_field = abap_true AND filter_hidden = abap_false AND is_hidden = abap_false
-          AND is_virtual = abap_false.
-        APPEND VALUE #( name  = ls_field-name
-                        label = ls_field-label
-                        value = ls_field-filter_default ) TO mt_filter.
-      ENDLOOP.
-      IF mv_element IS INITIAL.
-        "the key is what a value help returns - the first field otherwise
-        IF ms_entity-keys IS NOT INITIAL.
-          mv_element = ms_entity-keys[ 1 ].
-        ELSEIF lines( ms_entity-fields ) > 0.
-          mv_element = ms_entity-fields[ 1 ]-name.
-        ENDIF.
-      ENDIF.
+      prepare_entity( ).
       load_data( ).
       render_dialog( client ).
       RETURN.
@@ -208,7 +224,7 @@ CLASS z2ui5_cl_rap_value_help IMPLEMENTATION.
     IF client->check_on_event( cs_event-confirm ).
       on_confirm( client ).
       "a sap.m.Dialog does not close itself, the TableSelectDialog does
-      IF mt_filter IS NOT INITIAL.
+      IF mt_filter IS NOT INITIAL OR lines( mt_alternative_items ) > 1.
         client->popup_destroy( ).
       ENDIF.
       client->nav_app_leave( ).
@@ -217,7 +233,7 @@ CLASS z2ui5_cl_rap_value_help IMPLEMENTATION.
 
     IF client->check_on_event( cs_event-cancel ).
       mv_confirmed = abap_false.
-      IF mt_filter IS NOT INITIAL.
+      IF mt_filter IS NOT INITIAL OR lines( mt_alternative_items ) > 1.
         client->popup_destroy( ).
       ENDIF.
       client->nav_app_leave( ).
@@ -227,6 +243,13 @@ CLASS z2ui5_cl_rap_value_help IMPLEMENTATION.
     IF client->check_on_event( cs_event-go ).
       mv_search = mv_filter_search.
       load_data( ).
+      RETURN.
+    ENDIF.
+
+    "another value help of a collective one: its columns and rows
+    IF client->check_on_event( cs_event-alternative ).
+      switch_alternative( ).
+      render_dialog( client ).
       RETURN.
     ENDIF.
 
@@ -247,6 +270,51 @@ CLASS z2ui5_cl_rap_value_help IMPLEMENTATION.
 
     "unknown events land in the subclass hook - the escape hatch
     on_event( client ).
+
+  ENDMETHOD.
+
+
+  METHOD prepare_entity.
+
+    CLEAR mt_filter.
+    ms_entity = z2ui5_cl_rap_util=>read_entity( mv_cds_view ).
+    adjust_entity( CHANGING cs_entity = ms_entity ).
+    IF mv_title IS INITIAL.
+      mv_title = COND #( WHEN ms_entity-header_info-type_name_plural IS NOT INITIAL
+                         THEN ms_entity-header_info-type_name_plural
+                         ELSE ms_entity-name ).
+    ENDIF.
+    LOOP AT ms_entity-fields INTO DATA(ls_field)
+      WHERE is_selection_field = abap_true AND filter_hidden = abap_false AND is_hidden = abap_false
+        AND is_virtual = abap_false.
+      APPEND VALUE #( name  = ls_field-name
+                      label = ls_field-label
+                      value = ls_field-filter_default ) TO mt_filter.
+    ENDLOOP.
+    IF mv_element IS INITIAL.
+      "the key is what a value help returns - the first field otherwise
+      IF ms_entity-keys IS NOT INITIAL.
+        mv_element = ms_entity-keys[ 1 ].
+      ELSEIF lines( ms_entity-fields ) > 0.
+        mv_element = ms_entity-fields[ 1 ]-name.
+      ENDIF.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD switch_alternative.
+
+    READ TABLE mt_alternatives INTO DATA(ls_chosen) WITH KEY name = mv_alternative.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    mv_cds_view = to_upper( ls_chosen-entity_name ).
+    mv_element = to_upper( ls_chosen-element ).
+    mt_filters = ls_chosen-filters.
+    CLEAR: mv_search, mv_filter_search.
+    prepare_entity( ).
+    load_data( ).
 
   ENDMETHOD.
 
@@ -358,7 +426,8 @@ CLASS z2ui5_cl_rap_value_help IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    IF mt_filter IS NOT INITIAL.
+    "the dialog with a bar - the filter fields, the value helps to choose
+    IF mt_filter IS NOT INITIAL OR lines( mt_alternative_items ) > 1.
       render_filter_dialog( client ).
       RETURN.
     ENDIF.
@@ -467,6 +536,22 @@ CLASS z2ui5_cl_rap_value_help IMPLEMENTATION.
     "the filter bar: search, one input per filter field, Go
     DATA(lo_bar) = lo_dialog->ele( `subHeader`
         )->ele( `OverflowToolbar` ).
+    "a collective value help: the value help to search in (since 2026-12)
+    IF lines( mt_alternative_items ) > 1.
+      lo_bar->ele( `Select`
+          )->a( n = `selectedKey`
+                v = client->_bind( mv_alternative )
+          )->a( n = `items`
+                v = client->_bind( mt_alternative_items )
+          )->a( n = `change`
+                v = client->_event( cs_event-alternative )
+          )->tag( n  = `Item`
+                  ns = `core`
+              )->a( n = `key`
+                    v = `{NAME}`
+              )->a( n = `text`
+                    v = `{VALUE}` ).
+    ENDIF.
     lo_bar->tag( `SearchField`
         )->a( n = `value`
               v = client->_bind( mv_filter_search )

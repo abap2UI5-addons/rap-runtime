@@ -1,7 +1,7 @@
 # Roadmap
 
-What the 2026-09 and the three 2026-10 rounds implemented, and what is still
-open. Everything marked **done** passes the three offline gates (abaplint,
+What the 2026-09, the three 2026-10 rounds, 2026-11 and 2026-12 implemented,
+and what is still open. Everything marked **done** passes the three offline gates (abaplint,
 the transpiled unit tests, the abap2UI5-linter), and the maintainer tested
 the addon successfully on an ABAP Cloud system on 2026-11-17.
 [docs/system-test.md](docs/system-test.md) is the checklist for running that
@@ -21,9 +21,10 @@ test again per release.
    local last-changed field, not the field the BDEF names as `etag master` -
    no table to read a BDEF source from is known here, and `GET PERMISSIONS`
    does not report it.
-4. **Drafts that were never activated** do not appear in the list report (it
-   reads the active entity with ABAP SQL); they are opened through a factory
-   action or Edit only. And whose draft a row has is decided by the draft's
+4. **Drafts that were never activated**: since 2026-12 the list report
+   shows the user's own on top - those the object page opened on this
+   system (`z2ui5_t_31`, `~NEW_DRAFTS`), not another user's, and not one
+   created elsewhere (in Fiori, by an API). And whose draft a row has is decided by the draft's
    `@Semantics.user.lastChangedBy` - the draft administrative data (in
    process by user) is not read.
 5. **What the tree, the analytical list and the column layout cannot do
@@ -38,9 +39,12 @@ test again per release.
    shows its list), offers no full-screen button of its own (the layout's
    arrows resize) and needs `z2ui5_cl_rap_fcl_client` extended when the
    pinned core's `z2ui5_if_client` grows.
-6. **Microcharts** (`sap.suite.ui.microchart`) for the chart cards - the
-   cards draw with `sap.m`, because the microchart library is SAPUI5 only and
-   the view gate renders with OpenUI5.
+6. **Microcharts** (`sap.suite.ui.microchart`) for the chart cards, the
+   object page's `#CHART_REFERENCE` and the `#AS_CHART` columns (2026-12) -
+   they draw with `sap.m` (progress indicators, a bar per row), because the
+   microchart library is SAPUI5 only and the view gate renders with OpenUI5.
+   A PDF export (Fiori's "Export as PDF") is not planned either; the export
+   is CSV.
 7. **What the list's personalisation cannot do yet** (the qualified
    `@UI.lineItem` of a presentation variant, the former item 7, is done):
    a group header shows the group's value only - "Label: value" needs a
@@ -132,11 +136,11 @@ test again per release.
       answers (the database's are sorted by the presentation variant,
       else the keys, since 2026-11), and a child table reads at most 500
       rows without saying so - no "More", no count.
-    - **Value help bindings**: the FILTER bindings restrict the value help
-      and, since 2026-11, the suggestions (a `localConstant` too) - not a
-      dropdown (`sizeCategory #XS`), whose list is read once when the page
-      opens, without the record; a suggestion picked in the browser fills
-      no RESULT binding.
+    - **Value help bindings**: the FILTER bindings restrict the value help,
+      since 2026-11 the suggestions (a `localConstant` too) and since
+      2026-12 the dropdowns (`sizeCategory #XS`, read again when a field a
+      binding names changes); a suggestion picked in the browser fills no
+      RESULT binding.
     - **The annotation reader** (`set_annotation_reader`) is chosen per
       roundtrip, not per app (README, "How the reader is chosen").
 
@@ -155,7 +159,36 @@ code no gate reads (docs/system-test.md, 1). The other way out - the
 grammar contributed to abaplint, then the statements in `z2ui5_cl_rap_eml`
 like the others - is still the better one; the classes go when it lands.
 
+16. **Open from the 2026-12 round** (the SAP samples RAP Generator and
+    Fiori feature showcase, docs/system-test.md 13 and 14 - all of it
+    unverified on a system):
+    - the BDEF is still not read: determine actions as side effects are
+      configured by an extension (`get_determine_actions`), not taken from
+      `side effects { determine action ... }`
+    - a deep action parameter (`overwriteTimezone` of the showcase) and a
+      static action of a chart: not offered
+    - the quick view reads the active record (a draft only row of the list
+      opens none); a facet `hidden` path other than `IsActiveEntity` is
+      evaluated against the record, not per row
+    - a time stamp is shown in its time zone on the object page only (not
+      in tables, not while editing), a `UTCLONG` not at all
+    - `#AS_CONNECTED_FIELDS` and `#AS_DATAPOINT` are field group entries of
+      the object page only; a tree child table is indented, not collapsible
+
 ## Done
+
+### 2026-12, the SAP samples
+
+Everything listed in README "Changes", 2026-12: actions on the draft and a
+child page in the root's draft, dropdowns by their FILTER bindings, the
+user's never-activated drafts in the list, default functions of create and
+create by association, determine actions as side effects, determining
+actions in a footer, `#WITH_ACTION` and `#WITH_URL`, time zones,
+collective value helps, `useForValidation`, `@UI.valueCriticality`, files in
+tables, tree and presentation variant child tables, nested collections,
+`isPartOfPreview`, `@UI.facet.hidden`, data point sections, rating and
+progress indicators, charts drawn with sap.m, contacts and quick views,
+`mailto:`/`tel:` links, addresses, connected fields and filter facets.
 
 ### 2026-11, review of the object page, the value help and the column layout
 

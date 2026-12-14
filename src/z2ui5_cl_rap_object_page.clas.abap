@@ -1198,6 +1198,18 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                      source    = ms_data->* ).
       RETURN.
     ENDIF.
+    "the file of a row of a child table - only of a child this page shows
+    "(since 2026-12)
+    IF client->check_on_event( cv_event_row_download ).
+      READ TABLE mt_child INTO DATA(ls_file_child) WITH KEY entity-name = to_upper( client->get_event_arg( 2 ) ).
+      IF sy-subrc = 0.
+        download_row_file( client      = client
+                           entity_name = ls_file_child-entity-name
+                           it_fields   = ls_file_child-entity-fields
+                           key_fields  = ls_file_child-entity-keys ).
+      ENDIF.
+      RETURN.
+    ENDIF.
 
     IF client->check_on_event( cs_event-not_found_ok ).
       client->nav_app_leave( ).
@@ -5050,6 +5062,16 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
 
   METHOD render_child_cell.
+
+    "a file -> a link that downloads it (since 2026-12)
+    IF is_field-is_large_object = abap_true AND is_child-entity-keys IS NOT INITIAL.
+      render_file_cell( io_cells    = io_cells
+                        is_field    = is_field
+                        entity_name = is_child-entity-name
+                        key_fields  = is_child-entity-keys
+                        client      = client ).
+      RETURN.
+    ENDIF.
 
     DATA(lv_cell_path) = |\{{ is_field-name }\}|.
     "the fields the composition fills point at this record - not changed

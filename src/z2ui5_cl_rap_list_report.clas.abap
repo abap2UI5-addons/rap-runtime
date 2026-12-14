@@ -1047,6 +1047,15 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    "the file of a row - the list does not hold it (since 2026-12)
+    IF client->check_on_event( cv_event_row_download ).
+      download_row_file( client      = client
+                         entity_name = mv_cds_view
+                         it_fields   = ms_entity-fields
+                         key_fields  = mt_row_key ).
+      RETURN.
+    ENDIF.
+
     IF client->check_on_navigated( ).
       on_navigated( client ).
       RETURN.
@@ -2965,6 +2974,15 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                 v = |\{{ is_col-line_item_url }\}|
           )->a( n = `target`
                 v = `_blank` ).
+
+    "@Semantics.largeObject -> a link that downloads the row's file (since
+    "2026-12)
+    ELSEIF is_col-is_large_object = abap_true AND client IS BOUND AND mt_row_key IS NOT INITIAL.
+      render_file_cell( io_cells    = lo_cell
+                        is_field    = is_col
+                        entity_name = mv_cds_view
+                        key_fields  = mt_row_key
+                        client      = client ).
 
     "#WITH_ACTION -> a link that runs the action on the row (since 2026-12)
     ELSEIF is_col-line_item_type = `WITH_ACTION` AND is_col-line_item_action IS NOT INITIAL

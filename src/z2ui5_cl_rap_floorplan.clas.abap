@@ -181,6 +181,9 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
     "! download_file)
     CONSTANTS cv_event_upload TYPE string VALUE `FILE_UPLOAD`.
     CONSTANTS cv_event_download TYPE string VALUE `FILE_DOWNLOAD`.
+    "! the file of a row of a table: arg 1 the field, 2 the entity, 3... the
+    "! row's keys (since 2026-12)
+    CONSTANTS cv_event_row_download TYPE string VALUE `FILE_ROW_DOWNLOAD`.
     "! the upload dialog of a file field opens (argument the field) or is
     "! cancelled (render_upload_popup)
     CONSTANTS cv_event_upload_open TYPE string VALUE `FILE_UPLOAD_OPEN`.
@@ -1013,6 +1016,28 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         client    TYPE REF TO z2ui5_if_client
         it_fields TYPE z2ui5_cl_rap_util=>ty_t_field_info
         source    TYPE data.
+
+    "! a table cell of a file (@Semantics.largeObject): a link that
+    "! downloads it - the table does not hold the file, the click reads
+    "! the row by key_fields (download_row_file; since 2026-12)
+    METHODS render_file_cell
+      IMPORTING
+        io_cells    TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_field    TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        entity_name TYPE string
+        key_fields  TYPE string_table
+        client      TYPE REF TO z2ui5_if_client.
+
+    "! on cv_event_row_download for entity_name (the caller checks it is
+    "! one it shows): the row of the keys the event names read - the
+    "! active instance, else its draft - and its file downloaded
+    "! (download_file; since 2026-12)
+    METHODS download_row_file
+      IMPORTING
+        client      TYPE REF TO z2ui5_if_client
+        entity_name TYPE string
+        it_fields   TYPE z2ui5_cl_rap_util=>ty_t_field_info
+        key_fields  TYPE string_table.
 
     "! the name of the default function of action (BDEF `default function
     "! GetDefaultsFor...`) - GetDefaultsFor and the action's name, as RAP
@@ -4219,6 +4244,72 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
                               t_arg = VALUE #( ( z2ui5_cl_rap_util=>to_data_uri( content   = lv_content
                                                                                  mime_type = lv_mime ) )
                                                ( lv_name ) ) ).
+
+  ENDMETHOD.
+
+
+  METHOD render_file_cell.
+
+    DATA(lt_file_arg) = VALUE string_table( ( is_field-name ) ( entity_name ) ).
+    LOOP AT key_fields INTO DATA(lv_file_key).
+      APPEND `${` && lv_file_key && `}` TO lt_file_arg.
+    ENDLOOP.
+    "the file's name where the row has it - else the text Download
+    DATA(lv_file_text) = COND string( WHEN is_field-lob_file_name_field IS NOT INITIAL
+                                      THEN |\{{ is_field-lob_file_name_field }\}|
+                                      ELSE get_text( cs_text-download ) ).
+    io_cells->tag( `Link`
+        )->a( n = `text`
+              v = lv_file_text
+        )->a( n = `press`
+              v = client->_event( val   = cv_event_row_download
+                                  t_arg = lt_file_arg ) ).
+
+  ENDMETHOD.
+
+
+  METHOD download_row_file.
+
+    FIELD-SYMBOLS <lt_file_rows> TYPE STANDARD TABLE.
+    DATA lt_file_keys TYPE ty_t_name_value.
+
+    LOOP AT key_fields INTO DATA(lv_key_field).
+      APPEND VALUE #( name  = lv_key_field
+                      value = client->get_event_arg( sy-tabix + 2 ) ) TO lt_file_keys.
+    ENDLOOP.
+    IF lt_file_keys IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lr_file_rows) = select_by_keys( entity_name = entity_name
+                                         keys        = lt_file_keys ).
+    IF lr_file_rows IS BOUND.
+      ASSIGN lr_file_rows->* TO <lt_file_rows>.
+    ENDIF.
+    "a row only the draft has: its draft
+    IF lr_file_rows IS NOT BOUND OR <lt_file_rows> IS INITIAL.
+      DATA(lr_file_host) = create_host( entity_name = entity_name
+                                        values      = lt_file_keys ).
+      DATA(lr_file_hosts) = create_entity_table( entity_name ).
+      IF lr_file_host IS NOT BOUND OR lr_file_hosts IS NOT BOUND.
+        RETURN.
+      ENDIF.
+      ASSIGN lr_file_hosts->* TO <lt_file_rows>.
+      APPEND INITIAL LINE TO <lt_file_rows> ASSIGNING FIELD-SYMBOL(<ls_file_host>).
+      ASSIGN lr_file_host->* TO FIELD-SYMBOL(<ls_file_key_row>).
+      MOVE-CORRESPONDING <ls_file_key_row> TO <ls_file_host>.
+      lr_file_rows = read_drafts( entity_name = entity_name
+                                  rows        = lr_file_hosts ).
+      IF lr_file_rows IS NOT BOUND.
+        RETURN.
+      ENDIF.
+      ASSIGN lr_file_rows->* TO <lt_file_rows>.
+    ENDIF.
+    READ TABLE <lt_file_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_file_row>).
+    IF sy-subrc = 0.
+      download_file( client    = client
+                     it_fields = it_fields
+                     source    = <ls_file_row> ).
+    ENDIF.
 
   ENDMETHOD.
 

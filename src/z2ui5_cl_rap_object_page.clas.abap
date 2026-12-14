@@ -1335,6 +1335,16 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           type = `warning` ).
         RETURN.
       ENDIF.
+      "a value its value help does not have (useForValidation; since
+      "2026-12)
+      DATA(lt_invalid) = get_invalid_fields( it_fields = ms_entity-fields
+                                             record    = ms_data->* ).
+      IF lt_invalid IS NOT INITIAL.
+        client->message_box_display(
+          text = |{ get_text( cs_text-invalid_value ) }: { concat_lines_of( table = lt_invalid sep = `, ` ) }|
+          type = `warning` ).
+        RETURN.
+      ENDIF.
       DATA(lv_was_create) = mv_is_create.
       "the time before the save - a record created by late numbering is
       "found again by it
@@ -3934,6 +3944,17 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
             lo_form->a( n = `icon`
                         v = lv_entry_icon ).
           ENDIF.
+
+        "@UI.valueCriticality: the criticality its value has (since 2026-12)
+        ELSEIF z2ui5_cl_rap_util=>get_value_criticality( it_values = ls_field-value_criticality
+                                                         value     = |{ <field> }| ) IS NOT INITIAL.
+          DATA(lv_value_level) = z2ui5_cl_rap_util=>get_value_criticality( it_values = ls_field-value_criticality
+                                                                           value     = |{ <field> }| ).
+          lo_form->tag( `ObjectStatus`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `state`
+                    t = z2ui5_cl_rap_util=>criticality_binding( lv_value_level ) ).
 
         "criticality -> ObjectStatus
         ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL.

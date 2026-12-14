@@ -38,6 +38,8 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS field_group_with_url      FOR TESTING RAISING cx_static_check.
     METHODS safe_url                  FOR TESTING RAISING cx_static_check.
     METHODS time_zone_semantics       FOR TESTING RAISING cx_static_check.
+    METHODS value_help_alternatives   FOR TESTING RAISING cx_static_check.
+    METHODS value_criticality         FOR TESTING RAISING cx_static_check.
     METHODS json_escape               FOR TESTING RAISING cx_static_check.
     METHODS admin_fields              FOR TESTING RAISING cx_static_check.
     METHODS consumption_filter        FOR TESTING RAISING cx_static_check.
@@ -360,6 +362,49 @@ CLASS ltcl_annotations IMPLEMENTATION.
     DATA(ls_field) = field( `AGENCYNAME` ).
     cl_abap_unit_assert=>assert_equals( exp = `WITH_URL` act = ls_field-field_groups[ 1 ]-type ).
     cl_abap_unit_assert=>assert_equals( exp = `ADTLINK`  act = ls_field-field_groups[ 1 ]-url ).
+
+  ENDMETHOD.
+
+
+  METHOD value_help_alternatives.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$1$.ENTITY.NAME`    value = `'I_Country'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$1$.LABEL`          value = `'Search by Country'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.ENTITY.NAME`    value = `'I_RegionVH'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.ENTITY.ELEMENT` value = `'Country'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.QUALIFIER`      value = `'RegionSearch'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.USEFORVALIDATION` value = `true` ) ) ).
+
+    DATA(ls_field) = field( `AGENCYID` ).
+    cl_abap_unit_assert=>assert_equals( exp = 2                   act = lines( ls_field-value_helps ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `I_COUNTRY`         act = ls_field-value_help-entity_name ).
+    cl_abap_unit_assert=>assert_equals( exp = `Search by Country` act = ls_field-value_help-label ).
+    cl_abap_unit_assert=>assert_equals( exp = `RegionSearch`      act = ls_field-value_helps[ 2 ]-qualifier ).
+    cl_abap_unit_assert=>assert_equals( exp = `COUNTRY`           act = ls_field-value_helps[ 2 ]-element ).
+    cl_abap_unit_assert=>assert_true( ls_field-value_helps[ 2 ]-use_for_validation ).
+    cl_abap_unit_assert=>assert_false( ls_field-value_help-use_for_validation ).
+
+  ENDMETHOD.
+
+
+  METHOD value_criticality.
+
+    apply( it_elements = VALUE #(
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$1$.VALUE`       value = `'1'` )
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$1$.CRITICALITY` value = `#NEGATIVE` )
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$2$.VALUE`       value = `'3'` )
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$2$.CRITICALITY` value = `#POSITIVE` ) ) ).
+
+    DATA(lt_values) = field( `STATUSCRIT` )-value_criticality.
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_values ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `1` act = z2ui5_cl_rap_util=>get_value_criticality( it_values = lt_values
+                                                                                                value     = `1` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `3` act = z2ui5_cl_rap_util=>get_value_criticality( it_values = lt_values
+                                                                                                value     = ` 3` ) ).
+    cl_abap_unit_assert=>assert_initial( z2ui5_cl_rap_util=>get_value_criticality( it_values = lt_values
+                                                                                   value     = `2` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `5` act = z2ui5_cl_rap_util=>criticality_level( `#INFORMATION` ) ).
 
   ENDMETHOD.
 

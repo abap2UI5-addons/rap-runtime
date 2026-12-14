@@ -618,6 +618,12 @@
      <ENTRY>Only the first &amp;1 rows were exported</ENTRY>
      <LENGTH>36</LENGTH>
     </item>
+    <item>
+     <ID>I</ID>
+     <KEY>102</KEY>
+     <ENTRY>Invalid value</ENTRY>
+     <LENGTH>13</LENGTH>
+    </item>
    </TPOOL>
   </asx:values>
  </asx:abap>

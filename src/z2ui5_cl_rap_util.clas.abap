@@ -66,7 +66,15 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "without an annotated one (name the value, value its text)
         text_element       TYPE string,
         fixed_values       TYPE ty_t_name_value,
+        "added 2026-12: the definition's qualifier and label, and
+        "useForValidation - a value the value help does not have is refused
+        qualifier          TYPE string,
+        label              TYPE string,
+        use_for_validation TYPE abap_bool,
       END OF ty_s_value_help.
+
+    "! every @Consumption.valueHelpDefinition of a field (since 2026-12)
+    TYPES ty_t_value_help TYPE STANDARD TABLE OF ty_s_value_help WITH DEFAULT KEY.
 
     " one @UI.lineItem entry of a field that is no action (added 2026-10,
     " third round) - the unqualified and the qualified ones; a qualified
@@ -297,6 +305,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "stamp is shown in (upper case)
         is_time_zone              TYPE abap_bool,
         time_zone_ref             TYPE string,
+        "added 2026-12: every @Consumption.valueHelpDefinition (value_help
+        "is the first) - the alternatives of a collective value help - and
+        "@UI.valueCriticality: name a value, value its criticality (0-3, 5)
+        value_helps               TYPE ty_t_value_help,
+        value_criticality         TYPE ty_t_name_value,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -746,6 +759,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "added 2026-10, third round (object page): the entries whose value
         "is an association path - a MultiInput of the child's values
         path_fields       TYPE ty_t_path_field,
+        "added 2026-12: a collective value help (@ObjectModel.
+        "collectiveValueHelp.for.element, upper case; * by its
+        "modelingPattern alone) - the value help definitions of that element
+        "are the value helps to choose from
+        collective_for    TYPE string,
       END OF ty_s_entity_info.
 
     "======= READING TYPES (added 2026-10, third round) =======
@@ -1643,6 +1661,24 @@ CLASS z2ui5_cl_rap_util DEFINITION
         url           TYPE string
       RETURNING
         VALUE(result) TYPE abap_bool.
+
+    "! a criticality as its number: #NEGATIVE 1, #CRITICAL 2, #POSITIVE 3,
+    "! #INFORMATION 5, #NEUTRAL 0 - a number stays; empty for anything else
+    "! (since 2026-12)
+    CLASS-METHODS criticality_level
+      IMPORTING
+        val           TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! the criticality @UI.valueCriticality gives value: its number, empty
+    "! when none names it (since 2026-12)
+    CLASS-METHODS get_value_criticality
+      IMPORTING
+        it_values     TYPE ty_t_name_value
+        value         TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! the binding that maps a criticality field (0-3, 5) to what kind
     "! needs: STATE a sap.ui.core.ValueState (5 Information), ICON the icon
@@ -2686,7 +2722,13 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_entity-delete_hidden = hidden_value( lv_val ).
         WHEN `OBJECTMODEL.QUERY.IMPLEMENTEDBY`.
           cs_entity-query_class = annotation_class( lv_val ).
+        WHEN `OBJECTMODEL.COLLECTIVEVALUEHELP.FOR.ELEMENT`.
+          cs_entity-collective_for = to_upper( strip_quotes( lv_val ) ).
       ENDCASE.
+      IF lv_key CP `OBJECTMODEL.MODELINGPATTERN*` AND to_upper( lv_val ) CS `COLLECTIVE_VALUE_HELP`
+        AND cs_entity-collective_for IS INITIAL.
+        cs_entity-collective_for = `*`.
+      ENDIF.
       IF lv_key CP `OBJECTMODEL.SEMANTICKEY*`.
         APPEND to_upper( strip_quotes( lv_val ) ) TO cs_entity-semantic_key.
       ENDIF.
@@ -3132,6 +3174,45 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
                                                                     idx        = lv_idx
                                                                     prop       = `ADDITIONALBINDING` ).
     ENDIF.
+
+    "every definition - the first is value_help (since 2026-12)
+    DATA lv_vh_idx TYPE i.
+    LOOP AT lt_entries INTO DATA(ls_vh_entry).
+      IF ls_vh_entry-idx = lv_vh_idx.
+        CONTINUE.
+      ENDIF.
+      lv_vh_idx = ls_vh_entry-idx.
+      APPEND VALUE #(
+        entity_name        = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `ENTITY.NAME` ) ) )
+        element            = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `ENTITY.ELEMENT` ) ) )
+        additional_binding = get_nested_bindings( it_entries = lt_entries
+                                                  idx        = lv_vh_idx
+                                                  prop       = `ADDITIONALBINDING` )
+        qualifier          = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `QUALIFIER` ) )
+        label              = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `LABEL` ) )
+        use_for_validation = is_true( get_entry_value( it_entries = lt_entries idx = lv_vh_idx prop = `USEFORVALIDATION` ) ) )
+        TO cs_field-value_helps.
+    ENDLOOP.
+    IF cs_field-value_helps IS NOT INITIAL.
+      cs_field-value_help-qualifier = cs_field-value_helps[ 1 ]-qualifier.
+      cs_field-value_help-label = cs_field-value_helps[ 1 ]-label.
+      cs_field-value_help-use_for_validation = cs_field-value_helps[ 1 ]-use_for_validation.
+    ENDIF.
+
+    "======= @UI.valueCriticality (since 2026-12) =======
+    lt_entries = get_entries( it_annos = it_annos prefix = `UI.VALUECRITICALITY` ).
+    DATA lv_vc_idx TYPE i.
+    LOOP AT lt_entries INTO DATA(ls_vc_entry).
+      IF ls_vc_entry-idx = lv_vc_idx.
+        CONTINUE.
+      ENDIF.
+      lv_vc_idx = ls_vc_entry-idx.
+      DATA(lv_vc_level) = criticality_level( get_entry_value( it_entries = lt_entries idx = lv_vc_idx prop = `CRITICALITY` ) ).
+      IF lv_vc_level IS NOT INITIAL.
+        APPEND VALUE #( name  = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_vc_idx prop = `VALUE` ) )
+                        value = lv_vc_level ) TO cs_field-value_criticality.
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -6792,6 +6873,30 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       RETURN.
     ENDIF.
     result = xsdbool( NOT ( lv_url CP `javascript:*` OR lv_url CP `vbscript:*` OR lv_url CP `data:*` ) ).
+  ENDMETHOD.
+
+
+  METHOD criticality_level.
+    DATA(lv_level) = to_upper( replace( val  = strip_quotes( condense( val ) )
+                                        sub  = `#`
+                                        with = `` ) ).
+    result = SWITCH #( lv_level
+      WHEN `NEGATIVE` OR `1` THEN `1`
+      WHEN `CRITICAL` OR `2` THEN `2`
+      WHEN `POSITIVE` OR `3` THEN `3`
+      WHEN `INFORMATION` OR `5` THEN `5`
+      WHEN `NEUTRAL` OR `0` THEN `0` ).
+  ENDMETHOD.
+
+
+  METHOD get_value_criticality.
+    DATA(lv_value) = condense( value ).
+    LOOP AT it_values INTO DATA(ls_value).
+      IF condense( ls_value-name ) = lv_value.
+        result = ls_value-value.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
   ENDMETHOD.
 
 

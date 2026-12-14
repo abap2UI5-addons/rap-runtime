@@ -141,6 +141,9 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         leave_changes  TYPE string VALUE `LEAVE_CHANGES`,
         "&1 is the number of rows
         export_cut     TYPE string VALUE `EXPORT_CUT`,
+        "a value its value help does not have (useForValidation; since
+        "2026-12)
+        invalid_value  TYPE string VALUE `INVALID_VALUE`,
       END OF cs_text.
 
     " Where z2ui5_if_rap_ext~extend_view may add controls
@@ -594,6 +597,28 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         is_field     TYPE z2ui5_cl_rap_util=>ty_s_field_info
         source       TYPE data OPTIONAL
         multi_select TYPE abap_bool DEFAULT abap_false.
+
+    "! the labels of the fields of record whose value their value help
+    "! does not have - a value help definition with useForValidation,
+    "! restricted by its FILTER bindings (since 2026-12)
+    METHODS get_invalid_fields
+      IMPORTING
+        it_fields     TYPE z2ui5_cl_rap_util=>ty_t_field_info
+        record        TYPE data
+      RETURNING
+        VALUE(result) TYPE string_table.
+
+    "! the value helps of a collective value help is_field names (the value
+    "! help definitions of its element in the collective one): each with
+    "! its restriction, the field's additional bindings
+    "! carried over to the element they name - empty for any other value
+    "! help (since 2026-12)
+    METHODS get_value_help_alternatives
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        source        TYPE data OPTIONAL
+      RETURNING
+        VALUE(result) TYPE z2ui5_cl_rap_value_help=>ty_t_alternative.
 
     "! the value help this floorplan called, when the roundtrip is its
     "! return and the user confirmed - unbound otherwise
@@ -1529,6 +1554,7 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         WHEN cs_text-discard_changes THEN `Änderungen verwerfen`
         WHEN cs_text-leave_changes THEN `Ihre Änderungen sind nicht gesichert. Verwerfen?`
         WHEN cs_text-export_cut    THEN `Nur die ersten &1 Zeilen wurden exportiert`
+        WHEN cs_text-invalid_value THEN `Ungültiger Wert`
         ELSE key ).
     ELSE.
       "the text pool of this class, original language English - translate
@@ -1635,6 +1661,7 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         WHEN cs_text-discard_changes THEN 'Discard changes'(099)
         WHEN cs_text-leave_changes  THEN 'Your changes are not saved. Discard them?'(100)
         WHEN cs_text-export_cut     THEN 'Only the first &1 rows were exported'(101)
+        WHEN cs_text-invalid_value  THEN 'Invalid value'(102)
         ELSE key ).
     ENDIF.
 
@@ -2611,6 +2638,26 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
 
     mv_vh_target = is_field-name.
 
+    "a collective value help: its first value help, the others to choose
+    "(since 2026-12)
+    DATA(lt_alternatives) = COND #( WHEN source IS SUPPLIED
+                                    THEN get_value_help_alternatives( is_field = is_field
+                                                                      source   = source )
+                                    ELSE get_value_help_alternatives( is_field ) ).
+    IF lt_alternatives IS NOT INITIAL.
+      DATA(ls_first) = lt_alternatives[ 1 ].
+      DATA(lo_collective) = NEW z2ui5_cl_rap_value_help(
+        cds_view_name = ls_first-entity_name
+        element       = ls_first-element
+        title         = is_field-label
+        multi_select  = multi_select
+        filters       = ls_first-filters
+        alternatives  = lt_alternatives ).
+      lo_collective->set_extension( mo_ext ).
+      client->nav_app_call( lo_collective ).
+      RETURN.
+    ENDIF.
+
     DATA(lo_vh) = NEW z2ui5_cl_rap_value_help(
       cds_view_name = is_field-value_help-entity_name
       element       = is_field-value_help-element
@@ -2619,6 +2666,107 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
       filters       = lt_filter ).
     lo_vh->set_extension( mo_ext ).
     client->nav_app_call( lo_vh ).
+
+  ENDMETHOD.
+
+
+  METHOD get_invalid_fields.
+
+    FIELD-SYMBOLS <lv_checked> TYPE any.
+    DATA lt_check_and TYPE string_table.
+
+    LOOP AT it_fields INTO DATA(ls_checked_field) WHERE value_helps IS NOT INITIAL.
+      READ TABLE ls_checked_field-value_helps INTO DATA(ls_check_vh) WITH KEY use_for_validation = abap_true.
+      IF sy-subrc <> 0 OR ls_check_vh-entity_name IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      ASSIGN COMPONENT ls_checked_field-name OF STRUCTURE record TO <lv_checked>.
+      IF sy-subrc <> 0 OR <lv_checked> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      DATA(ls_check_entity) = z2ui5_cl_rap_util=>read_entity( ls_check_vh-entity_name ).
+      DATA(lv_check_element) = COND string( WHEN ls_check_vh-element IS NOT INITIAL
+                                            THEN ls_check_vh-element
+                                            ELSE ls_checked_field-name ).
+      READ TABLE ls_check_entity-fields INTO DATA(ls_check_target) WITH KEY name = lv_check_element.
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+      "the value, and what the FILTER bindings restrict it to
+      CLEAR lt_check_and.
+      APPEND build_filter_condition( is_field = ls_check_target
+                                     value    = |{ <lv_checked> }|
+                                     exact    = abap_true ) TO lt_check_and.
+      LOOP AT z2ui5_cl_rap_util=>get_value_help_filters( it_bindings = ls_check_vh-additional_binding
+                                                         source      = record ) INTO DATA(ls_check_filter)
+        WHERE value IS NOT INITIAL.
+        READ TABLE ls_check_entity-fields INTO DATA(ls_check_filter_field) WITH KEY name = to_upper( ls_check_filter-name ).
+        IF sy-subrc = 0.
+          APPEND build_filter_condition( is_field = ls_check_filter_field
+                                         value    = ls_check_filter-value
+                                         exact    = abap_true ) TO lt_check_and.
+        ENDIF.
+      ENDLOOP.
+      DELETE lt_check_and WHERE table_line IS INITIAL.
+      IF count_rows( entity_name = ls_check_vh-entity_name
+                     where       = concat_lines_of( table = lt_check_and sep = ` AND ` ) ) = 0.
+        APPEND ls_checked_field-label TO result.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_value_help_alternatives.
+
+    DATA lt_alt_bindings TYPE z2ui5_cl_rap_util=>ty_t_additional_binding.
+    DATA lv_alt_count TYPE i.
+
+    IF is_field-value_help-entity_name IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_collective) = z2ui5_cl_rap_util=>read_entity( is_field-value_help-entity_name ).
+    IF ls_collective-collective_for IS INITIAL.
+      RETURN.
+    ENDIF.
+    "the element of the collective value help the field is bound to
+    DATA(lv_cvh_element) = COND string( WHEN is_field-value_help-element IS NOT INITIAL
+                                        THEN is_field-value_help-element
+                                        WHEN ls_collective-collective_for <> `*`
+                                        THEN ls_collective-collective_for
+                                        ELSE is_field-name ).
+    READ TABLE ls_collective-fields INTO DATA(ls_cvh_field) WITH KEY name = lv_cvh_element.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    LOOP AT ls_cvh_field-value_helps INTO DATA(ls_alt_vh) WHERE entity_name IS NOT INITIAL.
+      lv_alt_count = lv_alt_count + 1.
+      "an additional binding names an element of the collective value help:
+      "the field's binding of that element says which field of the record
+      CLEAR lt_alt_bindings.
+      LOOP AT ls_alt_vh-additional_binding INTO DATA(ls_alt_binding).
+        IF ls_alt_binding-local_element IS NOT INITIAL.
+          READ TABLE is_field-value_help-additional_binding INTO DATA(ls_field_binding)
+            WITH KEY element = to_upper( ls_alt_binding-local_element ).
+          IF sy-subrc <> 0 OR ls_field_binding-local_element IS INITIAL.
+            CONTINUE.
+          ENDIF.
+          ls_alt_binding-local_element = ls_field_binding-local_element.
+        ENDIF.
+        APPEND ls_alt_binding TO lt_alt_bindings.
+      ENDLOOP.
+      APPEND VALUE #(
+        name        = |{ lv_alt_count }|
+        label       = COND #( WHEN ls_alt_vh-label IS NOT INITIAL THEN ls_alt_vh-label ELSE ls_alt_vh-entity_name )
+        entity_name = ls_alt_vh-entity_name
+        element     = COND #( WHEN ls_alt_vh-element IS NOT INITIAL THEN ls_alt_vh-element ELSE lv_cvh_element )
+        filters     = COND #( WHEN source IS SUPPLIED
+                              THEN z2ui5_cl_rap_util=>get_value_help_filters( it_bindings = lt_alt_bindings
+                                                                             source      = source )
+                              ELSE z2ui5_cl_rap_util=>get_value_help_filters( lt_alt_bindings ) ) )
+        TO result.
+    ENDLOOP.
 
   ENDMETHOD.
 

@@ -33,10 +33,14 @@ CLASS z2ui5_cl_rap_action_dialog DEFINITION
         vh_cancel  TYPE string VALUE `VH_CANCEL`,
       END OF cs_event.
 
+    "! entity_name: the abstract entity of the parameter, where its type
+    "! does not name it (added 2026-12) - by default the entity the type
+    "! of val was derived from (z2ui5_cl_rap_util=>entity_of_type)
     METHODS constructor
       IMPORTING
-        val   TYPE data
-        title TYPE string OPTIONAL.
+        val         TYPE data
+        title       TYPE string OPTIONAL
+        entity_name TYPE string OPTIONAL.
 
     DATA ms_cds TYPE REF TO data.
 
@@ -61,6 +65,8 @@ CLASS z2ui5_cl_rap_action_dialog DEFINITION
     "! removed in a later release
     DATA mv_vh_field  TYPE string.
     DATA mv_confirmed TYPE abap_bool.
+    "! the abstract entity of the parameter (constructor, added 2026-12)
+    DATA mv_param_entity TYPE string.
 
     "! subclass hook - called for every event the floorplan itself does
     "! not handle, exactly like the event branch of a hand-written app
@@ -83,6 +89,18 @@ CLASS z2ui5_cl_rap_action_dialog DEFINITION
     "! mark the fields of get_mandatory_parameters as mandatory (added
     "! 2026-10, third round)
     METHODS apply_mandatory_parameters.
+
+    "! the abstract entity the dialog shows: mv_param_entity, else the
+    "! entity the parameter's type was derived from - for a deep parameter
+    "! (STRUCTURE FOR HIERARCHY) not the type's own name (added 2026-12)
+    METHODS get_parameter_entity
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! a parameter WITH CONTROL (abstract BDEF): every field of the dialog
+    "! is supplied - %CONTROL on for each of them, also in the rows of a
+    "! deep parameter's children. Called on confirm (added 2026-12)
+    METHODS apply_parameter_control.
 
     METHODS render_action_dialog
       IMPORTING
@@ -127,6 +145,10 @@ CLASS z2ui5_cl_rap_action_dialog DEFINITION
 
   PRIVATE SECTION.
 
+    METHODS set_control_on
+      CHANGING
+        structure TYPE any.
+
 ENDCLASS.
 
 
@@ -139,15 +161,20 @@ CLASS z2ui5_cl_rap_action_dialog IMPLEMENTATION.
     CREATE DATA ms_cds LIKE val.
     ms_cds->* = val.
     mv_title = title.
+    mv_param_entity = to_upper( entity_name ).
   ENDMETHOD.
 
 
   METHOD z2ui5_if_app~main.
 
+    "the time stamps changed in their time zone go into the parameter first
+    "(since 2026-12)
+    IF ms_cds IS BOUND AND mt_stamp_input IS NOT INITIAL.
+      apply_stamp_input( CHANGING target = ms_cds->* ).
+    ENDIF.
+
     IF client->check_on_init( ).
-      DATA(lo_datadescr) = cl_abap_datadescr=>describe_by_data( ms_cds->* ).
-      DATA(lv_entity_name) = lo_datadescr->get_relative_name( ).
-      ms_entity = z2ui5_cl_rap_util=>read_entity( lv_entity_name ).
+      ms_entity = z2ui5_cl_rap_util=>read_entity( get_parameter_entity( ) ).
       adjust_entity( CHANGING cs_entity = ms_entity ).
       IF mv_title IS INITIAL.
         mv_title = COND #( WHEN ms_entity-description IS NOT INITIAL THEN ms_entity-description
@@ -211,6 +238,7 @@ CLASS z2ui5_cl_rap_action_dialog IMPLEMENTATION.
           type = `warning` ).
         RETURN.
       ENDIF.
+      apply_parameter_control( ).
       mv_confirmed = abap_true.
       client->popup_destroy( ).
       client->nav_app_leave( ).
@@ -305,6 +333,67 @@ CLASS z2ui5_cl_rap_action_dialog IMPLEMENTATION.
         <ls_field>-is_mandatory = abap_true.
       ENDIF.
     ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_parameter_entity.
+
+    IF mv_param_entity IS NOT INITIAL.
+      result = mv_param_entity.
+      RETURN.
+    ENDIF.
+    DATA(lo_descr) = cl_abap_typedescr=>describe_by_data( ms_cds->* ).
+    result = z2ui5_cl_rap_util=>entity_of_type( absolute_name = CONV #( lo_descr->absolute_name )
+                                                relative_name = lo_descr->get_relative_name( ) ).
+
+  ENDMETHOD.
+
+
+  METHOD apply_parameter_control.
+
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+
+    IF ms_cds IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN ms_cds->* TO FIELD-SYMBOL(<ls_param>).
+    set_control_on( CHANGING structure = <ls_param> ).
+
+    "the children of a deep parameter: a table per composition
+    DATA(lo_struct) = CAST cl_abap_structdescr( cl_abap_typedescr=>describe_by_data( <ls_param> ) ).
+    LOOP AT lo_struct->components INTO DATA(ls_comp) WHERE type_kind = cl_abap_typedescr=>typekind_table.
+      ASSIGN COMPONENT ls_comp-name OF STRUCTURE <ls_param> TO <lt_rows>.
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+      LOOP AT <lt_rows> ASSIGNING FIELD-SYMBOL(<ls_row>).
+        set_control_on( CHANGING structure = <ls_row> ).
+      ENDLOOP.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD set_control_on.
+
+    FIELD-SYMBOLS <ls_control> TYPE any.
+    FIELD-SYMBOLS <lv_flag> TYPE any.
+
+    IF cl_abap_typedescr=>describe_by_data( structure )->kind <> cl_abap_typedescr=>kind_struct.
+      RETURN.
+    ENDIF.
+    ASSIGN COMPONENT `%CONTROL` OF STRUCTURE structure TO <ls_control>.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    DO.
+      ASSIGN COMPONENT sy-index OF STRUCTURE <ls_control> TO <lv_flag>.
+      IF sy-subrc <> 0.
+        EXIT.
+      ENDIF.
+      <lv_flag> = if_abap_behv=>mk-on.
+    ENDDO.
 
   ENDMETHOD.
 

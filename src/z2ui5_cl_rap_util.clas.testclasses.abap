@@ -29,6 +29,9 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS facets_on_element         FOR TESTING RAISING cx_static_check.
     METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
     METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
+    METHODS micro_chart_data_point    FOR TESTING RAISING cx_static_check.
+    METHODS entity_of_derived_type    FOR TESTING RAISING cx_static_check.
+    METHODS bdef_side_effects         FOR TESTING RAISING cx_static_check.
     METHODS contact_semantics         FOR TESTING RAISING cx_static_check.
     METHODS connected_fields          FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
@@ -285,6 +288,144 @@ CLASS ltcl_annotations IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD bdef_side_effects.
+
+    DATA(lv_nl) = cl_abap_char_utilities=>newline.
+    DATA(lv_base) = |managed implementation in class /dmo/fsa_bp_r_roottp unique;{ lv_nl }|
+      && |define behavior for /DMO/FSA_R_RootTP alias Root{ lv_nl }|
+      && |\{{ lv_nl }|
+      && |  action changeCriticality;{ lv_nl }|
+      && |  association _Child \{ create; with draft; \}{ lv_nl }|
+      && |  side effects \{{ lv_nl }|
+      && |    field IntegerValue affects field ProgressIntegerValue, field RadialIntegerValue;{ lv_nl }|
+      && |    field NavigationID affects entity _Navigation; // a comment{ lv_nl }|
+      && |    action resetTimesChildCreated affects field TimesChildCreated, permissions ( action resetTimesChildCreated );{ lv_nl }|
+      && |    action overwriteTimezone affects $self;{ lv_nl }|
+      && |    determine action validateDate executed on field ValidTo affects messages;{ lv_nl }|
+      && |    $self affects permissions ( update _Child );{ lv_nl }|
+      && |    determine action updateTimes executed on entity _Child affects field TotalPieces;{ lv_nl }|
+      && |  \}{ lv_nl }|
+      && |\}{ lv_nl }|
+      && |define behavior for /DMO/FSA_R_ChildTP alias Child\{ update; \}|.
+
+    DATA(ls_root) = z2ui5_cl_rap_util=>parse_side_effects( source      = lv_base
+                                                          entity_name = `/dmo/fsa_r_roottp` ).
+    cl_abap_unit_assert=>assert_false( ls_root-use_base ).
+    cl_abap_unit_assert=>assert_equals( exp = 7 act = lines( ls_root-effects ) ).
+
+    DATA(ls_effect) = ls_root-effects[ 1 ].
+    cl_abap_unit_assert=>assert_equals( exp = `FIELD` act = ls_effect-trigger_kind ).
+    cl_abap_unit_assert=>assert_equals( exp = `INTEGERVALUE` act = ls_effect-trigger ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( ls_effect-affects_fields ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `RADIALINTEGERVALUE` act = ls_effect-affects_fields[ 2 ] ).
+
+    cl_abap_unit_assert=>assert_equals( exp = `_NAVIGATION` act = ls_root-effects[ 2 ]-affects_entities[ 1 ] ).
+    cl_abap_unit_assert=>assert_true( ls_root-effects[ 3 ]-affects_permissions ).
+    cl_abap_unit_assert=>assert_equals( exp = `ACTION` act = ls_root-effects[ 3 ]-trigger_kind ).
+    cl_abap_unit_assert=>assert_true( ls_root-effects[ 4 ]-affects_self ).
+
+    ls_effect = ls_root-effects[ 5 ].
+    cl_abap_unit_assert=>assert_equals( exp = `VALIDATEDATE` act = ls_effect-determine_action ).
+    cl_abap_unit_assert=>assert_equals( exp = `VALIDTO` act = ls_effect-trigger ).
+    cl_abap_unit_assert=>assert_true( ls_effect-affects_messages ).
+
+    cl_abap_unit_assert=>assert_equals( exp = `SELF` act = ls_root-effects[ 6 ]-trigger_kind ).
+
+    ls_effect = ls_root-effects[ 7 ].
+    cl_abap_unit_assert=>assert_equals( exp = `ENTITY` act = ls_effect-trigger_kind ).
+    cl_abap_unit_assert=>assert_equals( exp = `_CHILD` act = ls_effect-trigger ).
+    cl_abap_unit_assert=>assert_equals( exp = `UPDATETIMES` act = ls_effect-determine_action ).
+
+    " another behavior of the source has none
+    cl_abap_unit_assert=>assert_initial(
+      z2ui5_cl_rap_util=>parse_side_effects( source      = lv_base
+                                             entity_name = `/DMO/FSA_R_CHILDTP` )-effects ).
+
+    " a projection that uses those of its base, with one of its own
+    DATA(ls_proj) = z2ui5_cl_rap_util=>parse_side_effects(
+      source      = |projection;{ lv_nl }strict ( 2 );{ lv_nl }use draft;{ lv_nl }use side effects;{ lv_nl }|
+                 && |define behavior for /DMO/FSA_C_RootTP alias Root\{ use update;{ lv_nl }|
+                 && |  side effects \{ action createChildFromRoot affects entity _Child, field TimesChildCreated; \}{ lv_nl }\}|
+      entity_name = `/DMO/FSA_C_ROOTTP` ).
+    cl_abap_unit_assert=>assert_true( ls_proj-use_base ).
+    cl_abap_unit_assert=>assert_equals( exp = 1 act = lines( ls_proj-effects ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `CREATECHILDFROMROOT` act = ls_proj-effects[ 1 ]-trigger ).
+
+  ENDMETHOD.
+
+
+  METHOD entity_of_derived_type.
+
+    " the hierarchy of a deep action parameter names its abstract entity
+    cl_abap_unit_assert=>assert_equals(
+      exp = `/DMO/FSA_D_OVERWRITETIMEZONEP`
+      act = z2ui5_cl_rap_util=>entity_of_type(
+                absolute_name = `\BDEF=/DMO/FSA_D_OVERWRITETIMEZONEP\ENTITY=/DMO/FSA_D_OVERWRITETIMEZONEP\TYPE=HIERARCHY`
+                relative_name = `` ) ).
+    " a flat parameter is the entity's own type
+    cl_abap_unit_assert=>assert_equals(
+      exp = `ZA_PARAM`
+      act = z2ui5_cl_rap_util=>entity_of_type( absolute_name = `\TYPE=ZA_PARAM`
+                                               relative_name = `ZA_PARAM` ) ).
+    " a type of an action belongs to the acting entity - not taken
+    cl_abap_unit_assert=>assert_equals(
+      exp = `%PARAM`
+      act = z2ui5_cl_rap_util=>entity_of_type(
+                absolute_name = `\BDEF=ZR_TRAVEL\ENTITY=ZR_TRAVEL\ACTION=ACCEPT\TYPE=IMPORTING`
+                relative_name = `%param` ) ).
+
+  ENDMETHOD.
+
+
+  METHOD micro_chart_data_point.
+
+    TYPES:
+      BEGIN OF ty_s_row,
+        tol_low  TYPE i,
+        tol_high TYPE i,
+      END OF ty_s_row.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID` key = `UI.DATAPOINT.QUALIFIER`      value = `'Bullet'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.FORECASTVALUE`  value = `'AgencyName'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.MINIMUMVALUE`   value = `0` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.CRITICALITYCALCULATION.IMPROVEMENTDIRECTION`
+                             value = `#TARGET` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGELOWVALUEELEMENT`
+                             value = `'Tol_Low'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGEHIGHVALUEELEMENT`
+                             value = `'Tol_High'` ) )
+           it_entity   = VALUE #(
+      ( key = `UI.CHART$1$.QUALIFIER`   value = `'bullet'` )
+      ( key = `UI.CHART$1$.CHARTTYPE`   value = `#BULLET` )
+      ( key = `UI.CHART$1$.DESCRIPTION` value = `'A micro chart'` )
+      ( key = `UI.CHART$1$.MEASURES$1$` value = `'AgencyId'` )
+      ( key = `UI.CHART$1$.ACTIONS$1$.TYPE`       value = `#FOR_ACTION` )
+      ( key = `UI.CHART$1$.ACTIONS$1$.DATAACTION` value = `'updateChart'` )
+      ( key = `UI.CHART$1$.ACTIONS$1$.LABEL`      value = `'Action at Chart'` ) ) ).
+
+    DATA(ls_field) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `AGENCYNAME` act = ls_field-datapoint_forecast_field ).
+    cl_abap_unit_assert=>assert_equals( exp = `0`          act = ls_field-datapoint_min_value ).
+    cl_abap_unit_assert=>assert_equals( exp = `TOL_LOW`    act = ls_field-crit_calc-tolerance_low_field ).
+    cl_abap_unit_assert=>assert_equals( exp = `A micro chart` act = ms_entity-charts[ 1 ]-description ).
+    cl_abap_unit_assert=>assert_equals( exp = `UPDATECHART`     act = ms_entity-charts[ 1 ]-actions[ 1 ]-name ).
+    cl_abap_unit_assert=>assert_equals( exp = `Action at Chart` act = ms_entity-charts[ 1 ]-actions[ 1 ]-label ).
+
+    DATA(ls_calc) = z2ui5_cl_rap_util=>resolve_crit_calc( is_calc = ls_field-crit_calc
+                                                         row     = VALUE ty_s_row( tol_low  = 10
+                                                                                   tol_high = 20 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `10` act = ls_calc-tolerance_low ).
+    cl_abap_unit_assert=>assert_equals( exp = 3
+                                        act = z2ui5_cl_rap_util=>criticality_by_calculation( value   = 15
+                                                                                             is_calc = ls_calc ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `Critical`
+                                        act = z2ui5_cl_rap_util=>criticality_binding( criticality = `2`
+                                                                                      kind        = `COLOR` ) ).
+
+  ENDMETHOD.
+
+
   METHOD facet_preview_hidden.
 
     apply( it_elements = VALUE #(
@@ -531,10 +672,14 @@ CLASS ltcl_annotations IMPLEMENTATION.
 
     apply( it_elements = VALUE #(
       ( element = `STATUS`     key = `SEMANTICS.TIMEZONE`          value = `true` )
-      ( element = `TOTALPRICE` key = `SEMANTICS.TIMEZONEREFERENCE` value = `'Status'` ) ) ).
+      ( element = `TOTALPRICE` key = `SEMANTICS.TIMEZONEREFERENCE` value = `'Status'` )
+      ( element = `STATUSCRIT` key = `SEMANTICS.DATETIME`          value = `true` ) ) ).
 
     cl_abap_unit_assert=>assert_true( field( `STATUS` )-is_time_zone ).
     cl_abap_unit_assert=>assert_equals( exp = `STATUS` act = field( `TOTALPRICE` )-time_zone_ref ).
+    " @Semantics.dateTime marks a packed number as a time stamp
+    cl_abap_unit_assert=>assert_true( field( `STATUSCRIT` )-is_timestamp ).
+    cl_abap_unit_assert=>assert_false( field( `STATUS` )-is_timestamp ).
 
   ENDMETHOD.
 
@@ -1551,6 +1696,8 @@ CLASS ltcl_export DEFINITION FINAL
       END OF ty_s_row.
 
     METHODS csv_lines       FOR TESTING RAISING cx_static_check.
+
+    METHODS pdf_document      FOR TESTING RAISING cx_static_check.
     METHODS base64_padding  FOR TESTING RAISING cx_static_check.
     METHODS utf8_with_bom   FOR TESTING RAISING cx_static_check.
     METHODS url_round_trip  FOR TESTING RAISING cx_static_check.
@@ -1580,6 +1727,56 @@ CLASS ltcl_export IMPLEMENTATION.
       exp = |"Id";"Name";"Day";"Price ""EUR"""{ lv_crlf }| &&
             |"A1";"Say ""hi""";"2024-01-15";"12.50"{ lv_crlf }| &&
             |"B2";"x;y";"";"-3.10"{ lv_crlf }| ).
+
+  ENDMETHOD.
+
+
+  METHOD pdf_document.
+
+    DATA lt_rows TYPE STANDARD TABLE OF ty_s_row WITH EMPTY KEY.
+    lt_rows = VALUE #( ( id = `A1` name = `Größe (x)` day = '20240115' price = '12.50' )
+                       ( id = `B2` name = `a\b 5 €`    day = '00000000' price = '-3.10' ) ).
+
+    DATA(lv_pdf) = z2ui5_cl_rap_util=>to_pdf(
+      data      = REF #( lt_rows )
+      title     = `Travels`
+      it_fields = VALUE #( ( name = `ID`    label = `Id`    type_kind = `CHAR` )
+                           ( name = `NAME`  label = `Name`  type_kind = `STRING` )
+                           ( name = `DAY`   label = `Day`   type_kind = `DATS` )
+                           ( name = `PRICE` label = `Price` type_kind = `DEC` ) ) ).
+
+    DATA(lv_nl) = cl_abap_char_utilities=>newline.
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CP |%PDF-1.4*| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS |%%EOF{ lv_nl }| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(Travels) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(2024-01-15) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(-3.10) Tj` ) ).
+    " escaped: parentheses, backslash, umlauts and the euro sign as octal
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(Gr\366\337e \(x\)) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(a\\b 5 \200) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(1 / 1) Tj` ) ).
+    " ASCII only, so the offsets are right
+    cl_abap_unit_assert=>assert_equals( exp = strlen( lv_pdf )
+                                        act = xstrlen( z2ui5_cl_rap_util=>to_utf8( lv_pdf ) ) ).
+    " the cross-reference table points at the objects
+    FIND `startxref` IN lv_pdf MATCH OFFSET DATA(lv_start).
+    DATA(lv_xref) = condense( substring_before( val = substring( val = lv_pdf off = lv_start + 10 )
+                                                sub = lv_nl ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `xref`
+                                        act = substring( val = lv_pdf off = CONV i( lv_xref ) len = 4 ) ).
+    FIND |{ lv_nl }0000000000 65535 f { lv_nl }| IN lv_pdf MATCH OFFSET DATA(lv_table).
+    DATA(lv_first) = CONV i( substring( val = lv_pdf off = lv_table + 21 len = 10 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `1 0 obj`
+                                        act = substring( val = lv_pdf off = lv_first len = 7 ) ).
+
+    " many rows: more pages, the header on each
+    DO 100 TIMES.
+      APPEND VALUE #( id = |{ sy-index }| ) TO lt_rows.
+    ENDDO.
+    lv_pdf = z2ui5_cl_rap_util=>to_pdf( data      = REF #( lt_rows )
+                                        it_fields = VALUE #( ( name = `ID` label = `Id` type_kind = `CHAR` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `/Count 3` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(3 / 3) Tj` ) ).
 
   ENDMETHOD.
 

@@ -156,6 +156,12 @@ CLASS z2ui5_cl_rap_util DEFINITION
         tolerance_low         TYPE string,
         tolerance_high        TYPE string,
         deviation_high        TYPE string,
+        "added 2026-12: the *ValueElement forms - a field (upper case) that
+        "holds the threshold per record
+        deviation_low_field   TYPE string,
+        tolerance_low_field   TYPE string,
+        tolerance_high_field  TYPE string,
+        deviation_high_field  TYPE string,
       END OF ty_s_crit_calc.
 
     TYPES:
@@ -368,6 +374,14 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "entry_type)
         connected_fields          TYPE ty_t_connected_field,
         entry_value_qualifier     TYPE string,
+        "added 2026-12: @UI.dataPoint.forecastValue - a field (upper case)
+        "- and minimumValue, both of a micro chart
+        datapoint_forecast_field  TYPE string,
+        datapoint_min_value       TYPE string,
+        "added 2026-12: a time stamp - TIMESTAMP, TIMESTAMPL (and their
+        "TZNTSTMPS, TZNTSTMPL) or UTCLONG; shown and edited in the user's
+        "time zone, or in the one of time_zone_ref
+        is_timestamp              TYPE abap_bool,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -591,6 +605,10 @@ CLASS z2ui5_cl_rap_util DEFINITION
         chart_type TYPE string,
         dimensions TYPE string_table,
         measures   TYPE string_table,
+        "added 2026-12: its description - a micro chart's subtitle
+        description TYPE string,
+        "added 2026-12: its #FOR_ACTION actions - buttons at the chart
+        actions     TYPE ty_t_action,
       END OF ty_s_chart.
 
     TYPES ty_t_chart TYPE STANDARD TABLE OF ty_s_chart WITH DEFAULT KEY.
@@ -725,6 +743,35 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "projection exposes of its base
         exposed      TYPE string_table,
       END OF ty_s_ddl_associations.
+
+    " one statement of the side effects { } block of a behavior (added
+    " 2026-12): its trigger - kind FIELD, ENTITY (a composition), ACTION
+    " or SELF, and the name (upper case); a determine action ... executed
+    " on ... is one entry per trigger, the action in determine_action.
+    " What it affects: fields, entities (associations), $self, the
+    " permissions, the messages
+    TYPES:
+      BEGIN OF ty_s_side_effect,
+        trigger_kind        TYPE string,
+        trigger             TYPE string,
+        determine_action    TYPE string,
+        affects_fields      TYPE string_table,
+        affects_entities    TYPE string_table,
+        affects_self        TYPE abap_bool,
+        affects_permissions TYPE abap_bool,
+        affects_messages    TYPE abap_bool,
+      END OF ty_s_side_effect.
+
+    TYPES ty_t_side_effect TYPE STANDARD TABLE OF ty_s_side_effect WITH EMPTY KEY.
+
+    " what parse_side_effects finds for one behavior of a BDEF source: its
+    " side effects, and use_base - a projection that takes the side
+    " effects of its base (use side effects)
+    TYPES:
+      BEGIN OF ty_s_bdef_side_effects,
+        effects  TYPE ty_t_side_effect,
+        use_base TYPE abap_bool,
+      END OF ty_s_bdef_side_effects.
 
     " an entry of @UI.lineItem, @UI.identification or @UI.fieldGroup whose
     " value is an association path ('_Tags.TagId') - the values of a 1:n
@@ -1183,6 +1230,58 @@ CLASS z2ui5_cl_rap_util DEFINITION
       RETURNING
         VALUE(result) TYPE i.
 
+    "! A criticality calculation with the thresholds its *ValueElement
+    "! fields hold in row (a record of the field's entity) - the form
+    "! criticality_by_calculation reads (added 2026-12)
+    CLASS-METHODS resolve_crit_calc
+      IMPORTING
+        is_calc       TYPE ty_s_crit_calc
+        row           TYPE any
+      RETURNING
+        VALUE(result) TYPE ty_s_crit_calc.
+
+    "! The CDS entity a type was derived from: the entity of a derived
+    "! type (\BDEF=...\ENTITY=...), e.g. the STRUCTURE FOR HIERARCHY of a
+    "! deep action parameter, else relative_name. A type of an action
+    "! (\ACTION=) is the acting entity's, never the parameter's - then
+    "! relative_name as well (added 2026-12)
+    CLASS-METHODS entity_of_type
+      IMPORTING
+        absolute_name TYPE string
+        relative_name TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! The side effects { } of the behavior for entity_name in a BDEF
+    "! source (added 2026-12) - with use_base when the source (a
+    "! projection) says use side effects
+    CLASS-METHODS parse_side_effects
+      IMPORTING
+        source        TYPE string
+        entity_name   TYPE string
+      RETURNING
+        VALUE(result) TYPE ty_s_bdef_side_effects.
+
+    "! The side effects of entity_name, whose behavior is in the BDEF bdef:
+    "! its own, and for a projection that uses them those of its base
+    "! (the BDEF of the projection's base, the behavior of the entity's
+    "! base). Empty where the BDEF source cannot be read (ABAP Cloud, no
+    "! ADT) - then the extension names them (added 2026-12)
+    CLASS-METHODS read_side_effects
+      IMPORTING
+        bdef          TYPE string
+        entity_name   TYPE string
+      RETURNING
+        VALUE(result) TYPE ty_t_side_effect.
+
+    "! the source of a BDEF, read once per BDEF - empty when it cannot be
+    "! read (z2ui5_cl_rap_platform=>read_bdef_source; added 2026-12)
+    CLASS-METHODS read_bdef_source
+      IMPORTING
+        bdef          TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! The associations of a CDS entity with their targets and ON
     "! conditions - read from its DDL source (DDDDLSRC), completed from the
     "! entity a projection is defined on and, for a composition, from the
@@ -1253,6 +1352,21 @@ CLASS z2ui5_cl_rap_util DEFINITION
       IMPORTING
         data          TYPE REF TO data
         it_fields     TYPE ty_t_field_info
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! The rows of data (a table) as a PDF document (added 2026-12): A4
+    "! landscape, title on top, a header line with the labels of it_fields
+    "! on every page, one line per row with the values of those fields (as
+    "! to_csv writes them; numbers right-aligned, a value too long for its
+    "! column cut with an ellipsis), the page number at the bottom.
+    "! Helvetica in WinAnsiEncoding - a character it does not have is a ?.
+    "! The document is ASCII text: to_utf8 gives its bytes
+    CLASS-METHODS to_pdf
+      IMPORTING
+        data          TYPE REF TO data
+        it_fields     TYPE ty_t_field_info
+        title         TYPE string OPTIONAL
       RETURNING
         VALUE(result) TYPE string.
 
@@ -1748,7 +1862,8 @@ CLASS z2ui5_cl_rap_util DEFINITION
 
     "! the binding that maps a criticality field (0-3, 5) to what kind
     "! needs: STATE a sap.ui.core.ValueState (5 Information), ICON the icon
-    "! of the criticality, HIGHLIGHT a row's highlight (a MessageType) - a
+    "! of the criticality, HIGHLIGHT a row's highlight (a MessageType),
+    "! COLOR a sap.m.ValueColor of a micro chart (added 2026-12) - a
     "! criticality given as a number is the literal itself
     CLASS-METHODS criticality_binding
       IMPORTING
@@ -2273,6 +2388,35 @@ CLASS z2ui5_cl_rap_util DEFINITION
     "! the associations per entity for the rest of the ABAP session
     CLASS-DATA gt_assoc_cache TYPE STANDARD TABLE OF ty_s_assoc_cache WITH EMPTY KEY.
 
+    "! the BDEF sources read (name, source) for the rest of the ABAP
+    "! session - an empty one too (added 2026-12)
+    CLASS-DATA gt_bdef_source TYPE ty_t_name_value.
+
+    "! the text of a value in an export (to_csv, to_pdf): a date as
+    "! 2024-01-15, a time as 10:30:00, else the value condensed
+    CLASS-METHODS get_export_text
+      IMPORTING
+        is_field      TYPE ty_s_field_info
+        value         TYPE any
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! val as a PDF string literal in WinAnsiEncoding, without the
+    "! parentheses: \ ( ) escaped, other than ASCII as octal escapes
+    CLASS-METHODS pdf_escape
+      IMPORTING
+        val           TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! one statement of a side effects { } block, its tokens without the
+    "! semicolon: an entry per trigger (added 2026-12)
+    CLASS-METHODS parse_side_effect
+      IMPORTING
+        statement     TYPE string_table
+      RETURNING
+        VALUE(result) TYPE ty_t_side_effect.
+
     CLASS-METHODS read_associations_level
       IMPORTING
         entity_name   TYPE string
@@ -2679,6 +2823,16 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         ENDCASE.
         ls_field-length = lo_elem->output_length.
         ls_field-decimals = lo_elem->decimals.
+        "a time stamp (since 2026-12): UTCLONG, or a packed number of a
+        "time stamp type - TIMESTAMPL also by its shape (21 digits, 7 of
+        "them decimals)
+        DATA(lv_stamp_type) = to_upper( lo_elem->get_relative_name( ) ).
+        ls_field-is_timestamp = xsdbool(
+          lo_elem->type_kind = cl_abap_typedescr=>typekind_utclong
+          OR ( lo_elem->type_kind = cl_abap_typedescr=>typekind_packed
+               AND ( lv_stamp_type = `TIMESTAMP` OR lv_stamp_type = `TIMESTAMPL`
+                     OR lv_stamp_type = `TZNTSTMPS` OR lv_stamp_type = `TZNTSTMPL`
+                     OR ( lo_elem->length = 11 AND lo_elem->decimals = 7 ) ) ) ).
         ls_field-is_boolean = detect_boolean( lo_elem ).
 
         DATA(lv_abs) = lo_elem->absolute_name.
@@ -2944,6 +3098,18 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-crit_calc-tolerance_high = strip_quotes( lv_val ).
         WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.DEVIATIONRANGEHIGHVALUE`.
           cs_field-crit_calc-deviation_high = strip_quotes( lv_val ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.DEVIATIONRANGELOWVALUEELEMENT`.
+          cs_field-crit_calc-deviation_low_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGELOWVALUEELEMENT`.
+          cs_field-crit_calc-tolerance_low_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGEHIGHVALUEELEMENT`.
+          cs_field-crit_calc-tolerance_high_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.DEVIATIONRANGEHIGHVALUEELEMENT`.
+          cs_field-crit_calc-deviation_high_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.FORECASTVALUE`.
+          cs_field-datapoint_forecast_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.MINIMUMVALUE`.
+          cs_field-datapoint_min_value = condense( strip_quotes( lv_val ) ).
         WHEN `CONSUMPTION.FILTER.DEFAULTVALUE`.
           cs_field-filter_default = strip_quotes( lv_val ).
         WHEN `UI.DATAPOINT.QUALIFIER`.
@@ -3063,6 +3229,12 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-is_language = is_true( lv_val ).
         WHEN `SEMANTICS.TIMEZONE`.
           cs_field-is_time_zone = is_true( lv_val ).
+        WHEN `SEMANTICS.DATETIME`.
+          "@Semantics.dateTime: true on a packed number - a time stamp
+          "(since 2026-12)
+          IF is_true( lv_val ).
+            cs_field-is_timestamp = abap_true.
+          ENDIF.
         WHEN `SEMANTICS.TIMEZONEREFERENCE`.
           cs_field-time_zone_ref = to_upper( strip_quotes( lv_val ) ).
         WHEN `CONSUMPTION.HIDDEN`.
@@ -3314,6 +3486,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       DATA(lv_dp_max) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `MAXIMUMVALUE` ).
       IF lv_dp_max IS NOT INITIAL.
         cs_field-datapoint_max_value = condense( strip_quotes( lv_dp_max ) ).
+      ENDIF.
+      DATA(lv_dp_min) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `MINIMUMVALUE` ).
+      IF lv_dp_min IS NOT INITIAL.
+        cs_field-datapoint_min_value = condense( strip_quotes( lv_dp_min ) ).
+      ENDIF.
+      DATA(lv_dp_forecast) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `FORECASTVALUE` ).
+      IF lv_dp_forecast IS NOT INITIAL.
+        cs_field-datapoint_forecast_field = to_upper( strip_quotes( lv_dp_forecast ) ).
       ENDIF.
     ENDIF.
 
@@ -3759,8 +3939,40 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       DATA(ls_chart) = VALUE ty_s_chart(
         qualifier  = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `QUALIFIER` ) )
         title      = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TITLE` ) )
-        chart_type = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `CHARTTYPE` ) ) ).
+        chart_type = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `CHARTTYPE` ) )
+        description = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `DESCRIPTION` ) ) ).
       "DIMENSIONS$1$ / MEASURES$1$ - or the non-array DIMENSIONS / MEASURES
+      "ACTIONS$n$ - or the non-array ACTIONS (since 2026-12)
+      DO 20 TIMES.
+        DATA(lv_action_prop) = COND string( WHEN sy-index = 1
+                                              AND get_entry_value( it_entries = lt_entries
+                                                                   idx        = lv_idx
+                                                                   prop       = `ACTIONS.DATAACTION` ) IS NOT INITIAL
+                                            THEN `ACTIONS.`
+                                            ELSE |ACTIONS${ sy-index }$.| ).
+        DATA(lv_data_action) = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries
+                                                                         idx        = lv_idx
+                                                                         prop       = lv_action_prop && `DATAACTION` ) ) ).
+        IF lv_data_action IS INITIAL.
+          EXIT.
+        ENDIF.
+        IF get_entry_value( it_entries = lt_entries idx = lv_idx prop = lv_action_prop && `TYPE` ) NS `FOR_ACTION`
+          AND get_entry_value( it_entries = lt_entries idx = lv_idx prop = lv_action_prop && `TYPE` ) IS NOT INITIAL.
+          CONTINUE.
+        ENDIF.
+        APPEND VALUE #( name     = lv_data_action
+                        label    = strip_quotes( get_entry_value( it_entries = lt_entries
+                                                                  idx        = lv_idx
+                                                                  prop       = lv_action_prop && `LABEL` ) )
+                        position = sy-index
+                        source   = `CHART` ) TO ls_chart-actions.
+        IF lv_action_prop = `ACTIONS.`.
+          EXIT.
+        ENDIF.
+      ENDDO.
+      LOOP AT ls_chart-actions ASSIGNING FIELD-SYMBOL(<ls_chart_action>) WHERE label IS INITIAL.
+        <ls_chart_action>-label = <ls_chart_action>-name.
+      ENDLOOP.
       LOOP AT lt_entries INTO DATA(ls_part) WHERE idx = lv_idx.
         IF ls_part-prop CP `DIMENSIONS*`.
           APPEND to_upper( strip_quotes( ls_part-value ) ) TO ls_chart-dimensions.
@@ -4629,6 +4841,278 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD parse_side_effects.
+
+    DATA(lt_tokens) = tokenize_ddl( source ).
+    LOOP AT lt_tokens ASSIGNING FIELD-SYMBOL(<lv_token>).
+      <lv_token> = to_upper( <lv_token> ).
+    ENDLOOP.
+    DATA(lv_count) = lines( lt_tokens ).
+    DATA(lv_entity) = to_upper( entity_name ).
+
+    "use side effects; - in the header of a projection or in its behavior
+    DATA(lv_idx) = 1.
+    WHILE lv_idx + 2 <= lv_count.
+      IF lt_tokens[ lv_idx ] = `USE` AND lt_tokens[ lv_idx + 1 ] = `SIDE` AND lt_tokens[ lv_idx + 2 ] = `EFFECTS`
+        AND ( lv_idx + 3 > lv_count OR lt_tokens[ lv_idx + 3 ] = `;` ).
+        result-use_base = abap_true.
+      ENDIF.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+
+    "define behavior for ENTITY ... { - the body of the entity's behavior
+    DATA(lv_start) = 0.
+    lv_idx = 1.
+    WHILE lv_idx + 3 <= lv_count.
+      IF lt_tokens[ lv_idx ] = `DEFINE` AND lt_tokens[ lv_idx + 1 ] = `BEHAVIOR`
+        AND lt_tokens[ lv_idx + 2 ] = `FOR` AND lt_tokens[ lv_idx + 3 ] = lv_entity.
+        lv_start = lv_idx + 4.
+        EXIT.
+      ENDIF.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+    IF lv_start = 0.
+      RETURN.
+    ENDIF.
+    WHILE lv_start <= lv_count AND lt_tokens[ lv_start ] <> `{`.
+      lv_start = lv_start + 1.
+    ENDWHILE.
+
+    "side effects { ... } at the first level of the body
+    DATA(lv_depth) = 0.
+    DATA(lv_block) = 0.
+    lv_idx = lv_start.
+    WHILE lv_idx <= lv_count.
+      CASE lt_tokens[ lv_idx ].
+        WHEN `{`.
+          lv_depth = lv_depth + 1.
+        WHEN `}`.
+          lv_depth = lv_depth - 1.
+          IF lv_depth = 0.
+            EXIT.
+          ENDIF.
+        WHEN `SIDE`.
+          IF lv_depth = 1 AND lv_idx + 2 <= lv_count
+            AND lt_tokens[ lv_idx + 1 ] = `EFFECTS` AND lt_tokens[ lv_idx + 2 ] = `{`.
+            lv_block = lv_idx + 3.
+            EXIT.
+          ENDIF.
+      ENDCASE.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+    IF lv_block = 0.
+      RETURN.
+    ENDIF.
+
+    "its statements, up to the closing brace
+    DATA lt_statement TYPE string_table.
+    lv_depth = 0.
+    lv_idx = lv_block.
+    WHILE lv_idx <= lv_count.
+      DATA(lv_word) = lt_tokens[ lv_idx ].
+      IF lv_word = `}` AND lv_depth = 0.
+        EXIT.
+      ENDIF.
+      CASE lv_word.
+        WHEN `(`.
+          lv_depth = lv_depth + 1.
+        WHEN `)`.
+          lv_depth = lv_depth - 1.
+      ENDCASE.
+      IF lv_word = `;` AND lv_depth = 0.
+        APPEND LINES OF parse_side_effect( lt_statement ) TO result-effects.
+        CLEAR lt_statement.
+      ELSE.
+        APPEND lv_word TO lt_statement.
+      ENDIF.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+
+  ENDMETHOD.
+
+
+  METHOD parse_side_effect.
+
+    DATA lt_triggers TYPE ty_t_side_effect.
+    DATA(lv_count) = lines( statement ).
+    DATA(lv_idx) = 1.
+    DATA(lv_action) = ``.
+
+    "determine action NAME executed on TRIGGERS affects TARGETS
+    IF lv_count >= 3 AND statement[ 1 ] = `DETERMINE` AND statement[ 2 ] = `ACTION`.
+      lv_action = statement[ 3 ].
+      lv_idx = 4.
+      IF lv_idx + 1 <= lv_count AND statement[ lv_idx ] = `EXECUTED` AND statement[ lv_idx + 1 ] = `ON`.
+        lv_idx = lv_idx + 2.
+      ENDIF.
+    ENDIF.
+
+    "the triggers, up to affects
+    WHILE lv_idx <= lv_count AND statement[ lv_idx ] <> `AFFECTS`.
+      DATA(lv_word) = statement[ lv_idx ].
+      CASE lv_word.
+        WHEN `FIELD` OR `ENTITY` OR `ACTION`.
+          IF lv_idx + 1 <= lv_count.
+            APPEND VALUE #( trigger_kind     = lv_word
+                            trigger          = statement[ lv_idx + 1 ]
+                            determine_action = lv_action ) TO lt_triggers.
+            lv_idx = lv_idx + 1.
+          ENDIF.
+        WHEN `$SELF`.
+          APPEND VALUE #( trigger_kind     = `SELF`
+                          determine_action = lv_action ) TO lt_triggers.
+      ENDCASE.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+    IF lt_triggers IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    "the targets
+    DATA ls_target TYPE ty_s_side_effect.
+    lv_idx = lv_idx + 1.
+    WHILE lv_idx <= lv_count.
+      lv_word = statement[ lv_idx ].
+      CASE lv_word.
+        WHEN `FIELD`.
+          IF lv_idx + 1 <= lv_count.
+            APPEND statement[ lv_idx + 1 ] TO ls_target-affects_fields.
+            lv_idx = lv_idx + 1.
+          ENDIF.
+        WHEN `ENTITY`.
+          IF lv_idx + 1 <= lv_count.
+            APPEND statement[ lv_idx + 1 ] TO ls_target-affects_entities.
+            lv_idx = lv_idx + 1.
+          ENDIF.
+        WHEN `$SELF`.
+          ls_target-affects_self = abap_true.
+        WHEN `MESSAGES`.
+          ls_target-affects_messages = abap_true.
+        WHEN `PERMISSIONS`.
+          ls_target-affects_permissions = abap_true.
+          "( action x ) - what is inside does not matter: they are read
+          "again as a whole
+          IF lv_idx + 1 <= lv_count AND statement[ lv_idx + 1 ] = `(`.
+            WHILE lv_idx <= lv_count AND statement[ lv_idx ] <> `)`.
+              lv_idx = lv_idx + 1.
+            ENDWHILE.
+          ENDIF.
+      ENDCASE.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+
+    LOOP AT lt_triggers INTO DATA(ls_trigger).
+      ls_target-trigger_kind = ls_trigger-trigger_kind.
+      ls_target-trigger = ls_trigger-trigger.
+      ls_target-determine_action = ls_trigger-determine_action.
+      APPEND ls_target TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD read_side_effects.
+
+    IF bdef IS INITIAL OR entity_name IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_own) = parse_side_effects( source      = read_bdef_source( bdef )
+                                       entity_name = entity_name ).
+    result = ls_own-effects.
+    IF ls_own-use_base = abap_false.
+      RETURN.
+    ENDIF.
+
+    "a projection: the side effects of the base behavior - the BDEF of the
+    "base of the projection's root, the behavior of the entity's base
+    DATA(lv_base_bdef) = parse_ddl_associations( read_ddl_source( to_upper( bdef ) ) )-base.
+    DATA(lv_base_entity) = parse_ddl_associations( read_ddl_source( to_upper( entity_name ) ) )-base.
+    IF lv_base_bdef IS INITIAL OR lv_base_entity IS INITIAL.
+      RETURN.
+    ENDIF.
+    APPEND LINES OF parse_side_effects( source      = read_bdef_source( lv_base_bdef )
+                                        entity_name = lv_base_entity )-effects TO result.
+
+  ENDMETHOD.
+
+
+  METHOD read_bdef_source.
+
+    DATA(lv_bdef) = to_upper( bdef ).
+    READ TABLE gt_bdef_source INTO DATA(ls_cached) WITH KEY name = lv_bdef.
+    IF sy-subrc = 0.
+      result = ls_cached-value.
+      RETURN.
+    ENDIF.
+    IF get_environment( ) = cs_environment-on_premise.
+      TRY.
+          result = z2ui5_cl_rap_platform=>read_bdef_source( lv_bdef ).
+        CATCH cx_root.
+          CLEAR result.
+      ENDTRY.
+    ENDIF.
+    "an empty source as well - one request per BDEF, not per page
+    APPEND VALUE #( name = lv_bdef value = result ) TO gt_bdef_source.
+
+  ENDMETHOD.
+
+
+  METHOD entity_of_type.
+
+    DATA lv_rest TYPE string.
+    DATA lv_dummy TYPE string.
+
+    result = to_upper( relative_name ).
+    DATA(lv_abs) = to_upper( absolute_name ).
+    IF lv_abs NS `\ENTITY=` OR lv_abs CS `\ACTION=`.
+      RETURN.
+    ENDIF.
+    FIND `\ENTITY=` IN lv_abs MATCH OFFSET DATA(lv_off).
+    lv_rest = substring( val = lv_abs
+                         off = lv_off + 8 ).
+    SPLIT lv_rest AT `\` INTO lv_rest lv_dummy.
+    IF lv_rest IS NOT INITIAL.
+      result = lv_rest.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD resolve_crit_calc.
+
+    FIELD-SYMBOLS <lv_threshold> TYPE any.
+
+    result = is_calc.
+    DO 4 TIMES.
+      DATA(lv_field) = SWITCH string( sy-index
+                                      WHEN 1 THEN is_calc-deviation_low_field
+                                      WHEN 2 THEN is_calc-tolerance_low_field
+                                      WHEN 3 THEN is_calc-tolerance_high_field
+                                      ELSE is_calc-deviation_high_field ).
+      IF lv_field IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      UNASSIGN <lv_threshold>.
+      ASSIGN COMPONENT lv_field OF STRUCTURE row TO <lv_threshold>.
+      IF <lv_threshold> IS NOT ASSIGNED.
+        CONTINUE.
+      ENDIF.
+      DATA(lv_value) = condense( |{ <lv_threshold> }| ).
+      CASE sy-index.
+        WHEN 1.
+          result-deviation_low = lv_value.
+        WHEN 2.
+          result-tolerance_low = lv_value.
+        WHEN 3.
+          result-tolerance_high = lv_value.
+        WHEN OTHERS.
+          result-deviation_high = lv_value.
+      ENDCASE.
+    ENDDO.
+
+  ENDMETHOD.
+
+
   METHOD criticality_by_calculation.
 
     DATA lv_dev_low TYPE decfloat34.
@@ -5101,18 +5585,8 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           UNASSIGN <lv_value>.
           ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_value>.
           IF <lv_value> IS ASSIGNED.
-            IF ls_field-type_kind = `DATS` AND <lv_value> IS NOT INITIAL.
-              DATA(lv_date) = CONV string( <lv_value> ).
-              lv_text = |{ lv_date(4) }-{ lv_date+4(2) }-{ lv_date+6(2) }|.
-            ELSEIF ls_field-type_kind = `TIMS`.
-              DATA(lv_time) = CONV string( <lv_value> ).
-              lv_text = |{ lv_time(2) }:{ lv_time+2(2) }:{ lv_time+4(2) }|.
-            ELSEIF ls_field-type_kind = `DATS`.
-              lv_text = ``.
-            ELSE.
-              "a template - CONV string( ) puts the sign of -12.50 behind it
-              lv_text = condense( |{ <lv_value> }| ).
-            ENDIF.
+            lv_text = get_export_text( is_field = ls_field
+                                       value    = <lv_value> ).
           ENDIF.
           APPEND |"{ replace( val = lv_text sub = `"` with = `""` occ = 0 ) }"| TO lt_cells.
         ENDLOOP.
@@ -5121,6 +5595,261 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     ENDIF.
 
     result = concat_lines_of( table = lt_lines sep = lv_crlf ) && lv_crlf.
+
+  ENDMETHOD.
+
+
+  METHOD get_export_text.
+
+    CASE is_field-type_kind.
+      WHEN `DATS`.
+        IF value IS NOT INITIAL.
+          DATA(lv_date) = CONV string( value ).
+          result = |{ lv_date(4) }-{ lv_date+4(2) }-{ lv_date+6(2) }|.
+        ENDIF.
+      WHEN `TIMS`.
+        DATA(lv_time) = CONV string( value ).
+        result = |{ lv_time(2) }:{ lv_time+2(2) }:{ lv_time+4(2) }|.
+      WHEN OTHERS.
+        "a template - CONV string( ) puts the sign of -12.50 behind it
+        result = condense( |{ value }| ).
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD to_pdf.
+
+    "A4 landscape in points, the font sizes, the height of a line and
+    "the average width of a character (Helvetica, 8 pt) in tenths
+    CONSTANTS lc_page_width TYPE i VALUE 842.
+    CONSTANTS lc_page_height TYPE i VALUE 595.
+    CONSTANTS lc_margin TYPE i VALUE 30.
+    CONSTANTS lc_size TYPE i VALUE 8.
+    CONSTANTS lc_title_size TYPE i VALUE 12.
+    CONSTANTS lc_line TYPE i VALUE 12.
+    CONSTANTS lc_char_tenths TYPE i VALUE 45.
+    CONSTANTS lc_pages TYPE string VALUE `%PAGES%`.
+
+    TYPES:
+      BEGIN OF ty_s_column,
+        x       TYPE i,
+        width   TYPE i,
+        chars   TYPE i,
+        numeric TYPE abap_bool,
+      END OF ty_s_column.
+    DATA lt_columns TYPE STANDARD TABLE OF ty_s_column WITH EMPTY KEY.
+    DATA lt_rows TYPE STANDARD TABLE OF string_table WITH EMPTY KEY.
+    DATA lt_header TYPE string_table.
+    DATA lt_streams TYPE string_table.
+    DATA lt_offsets TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    DATA lv_stream TYPE string.
+    DATA lt_cells TYPE string_table.
+    DATA lv_column TYPE i.
+    FIELD-SYMBOLS <lt_rows> TYPE ANY TABLE.
+    FIELD-SYMBOLS <lv_value> TYPE any.
+
+    DATA(lv_nl) = cl_abap_char_utilities=>newline.
+
+    "the texts: header and rows
+    LOOP AT it_fields INTO DATA(ls_field).
+      APPEND ls_field-label TO lt_header.
+      APPEND VALUE #( chars   = strlen( ls_field-label )
+                      numeric = xsdbool( ls_field-type_kind = `INT` OR ls_field-type_kind = `DEC`
+                                         OR ls_field-type_kind = `FLTP` ) ) TO lt_columns.
+    ENDLOOP.
+    IF lt_columns IS INITIAL.
+      RETURN.
+    ENDIF.
+    IF data IS BOUND.
+      ASSIGN data->* TO <lt_rows>.
+      LOOP AT <lt_rows> ASSIGNING FIELD-SYMBOL(<ls_row>).
+        CLEAR: lt_cells, lv_column.
+        LOOP AT it_fields INTO ls_field.
+          lv_column = lv_column + 1.
+          DATA(lv_text) = ``.
+          UNASSIGN <lv_value>.
+          ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_value>.
+          IF <lv_value> IS ASSIGNED.
+            lv_text = get_export_text( is_field = ls_field
+                                       value    = <lv_value> ).
+          ENDIF.
+          APPEND lv_text TO lt_cells.
+          ASSIGN lt_columns[ lv_column ] TO FIELD-SYMBOL(<ls_col>).
+          <ls_col>-chars = nmax( val1 = <ls_col>-chars
+                                 val2 = strlen( lv_text ) ).
+        ENDLOOP.
+        APPEND lt_cells TO lt_rows.
+      ENDLOOP.
+    ENDIF.
+
+    "the widths: as many characters as the longest text, 4 to 40 - shrunk
+    "together where they do not fit the page
+    DATA(lv_available) = lc_page_width - 2 * lc_margin.
+    DATA(lv_total) = 0.
+    LOOP AT lt_columns ASSIGNING <ls_col>.
+      <ls_col>-chars = nmin( val1 = 40
+                             val2 = nmax( val1 = 4
+                                          val2 = <ls_col>-chars ) ) + 1.
+      lv_total = lv_total + <ls_col>-chars.
+    ENDLOOP.
+    DATA(lv_x) = lc_margin.
+    LOOP AT lt_columns ASSIGNING <ls_col>.
+      IF lv_total * lc_char_tenths / 10 > lv_available.
+        <ls_col>-width = <ls_col>-chars * lv_available / lv_total.
+      ELSE.
+        <ls_col>-width = <ls_col>-chars * lc_char_tenths / 10.
+      ENDIF.
+      <ls_col>-x = lv_x.
+      lv_x = lv_x + <ls_col>-width.
+      "what fits, the gap to the next column left
+      <ls_col>-chars = nmax( val1 = 1
+                             val2 = ( <ls_col>-width - 4 ) * 10 / lc_char_tenths ).
+    ENDLOOP.
+    DATA(lv_right) = lv_x.
+
+    "the pages: title (first page), header, rows, page number
+    DATA(lv_y) = 0.
+    DATA(lv_page) = 0.
+    DATA(lv_row) = 0.
+    DATA(lv_row_count) = lines( lt_rows ).
+    WHILE lv_page = 0 OR lv_row < lv_row_count.
+      lv_page = lv_page + 1.
+      CLEAR lv_stream.
+      lv_y = lc_page_height - lc_margin - lc_title_size.
+      IF lv_page = 1 AND title IS NOT INITIAL.
+        lv_stream = |BT /F2 { lc_title_size } Tf { lc_margin } { lv_y } Td ({ pdf_escape( title ) }) Tj ET{ lv_nl }|.
+        lv_y = lv_y - lc_line * 2.
+      ENDIF.
+
+      "the header, a line below it
+      LOOP AT lt_header INTO lv_text.
+        DATA(ls_col) = lt_columns[ sy-tabix ].
+        IF strlen( lv_text ) > ls_col-chars.
+          lv_text = substring( val = lv_text len = ls_col-chars ).
+        ENDIF.
+        DATA(lv_head_x) = ls_col-x.
+        IF ls_col-numeric = abap_true.
+          lv_head_x = nmax( val1 = ls_col-x
+                            val2 = ls_col-x + ls_col-width - 4 - strlen( lv_text ) * lc_char_tenths / 10 ).
+        ENDIF.
+        lv_stream = lv_stream && |BT /F2 { lc_size } Tf { lv_head_x } { lv_y } Td ({ pdf_escape( lv_text ) }) Tj ET{ lv_nl }|.
+      ENDLOOP.
+      lv_stream = lv_stream && |0.5 w { lc_margin } { lv_y - 3 } m { lv_right } { lv_y - 3 } l S{ lv_nl }|.
+      lv_y = lv_y - lc_line - 2.
+
+      "the rows, as many as fit
+      WHILE lv_row < lv_row_count AND lv_y > lc_margin + lc_line.
+        lv_row = lv_row + 1.
+        lt_cells = lt_rows[ lv_row ].
+        LOOP AT lt_cells INTO lv_text.
+          ls_col = lt_columns[ sy-tabix ].
+          DATA(lv_cut) = abap_false.
+          IF strlen( lv_text ) > ls_col-chars.
+            lv_text = substring( val = lv_text len = nmax( val1 = 1 val2 = ls_col-chars - 1 ) ).
+            lv_cut = abap_true.
+          ENDIF.
+          DATA(lv_cell_x) = ls_col-x.
+          IF ls_col-numeric = abap_true AND lv_cut = abap_false.
+            lv_cell_x = nmax( val1 = ls_col-x
+                              val2 = ls_col-x + ls_col-width - 4 - strlen( lv_text ) * lc_char_tenths / 10 ).
+          ENDIF.
+          DATA(lv_cell) = pdf_escape( lv_text ).
+          IF lv_cut = abap_true.
+            "the ellipsis of WinAnsiEncoding
+            lv_cell = lv_cell && `\205`.
+          ENDIF.
+          lv_stream = lv_stream && |BT /F1 { lc_size } Tf { lv_cell_x } { lv_y } Td ({ lv_cell }) Tj ET{ lv_nl }|.
+        ENDLOOP.
+        lv_y = lv_y - lc_line.
+      ENDWHILE.
+
+      lv_stream = lv_stream && |BT /F1 { lc_size } Tf { lc_page_width - lc_margin - 30 } { lc_margin - 10 } Td ({ lv_page } / { lc_pages }) Tj ET|.
+      APPEND lv_stream TO lt_streams.
+    ENDWHILE.
+
+    "the objects: 1 catalog, 2 pages, 3 and 4 the fonts, then per page the
+    "page and its content
+    DATA(lv_count) = lines( lt_streams ).
+    DATA(lv_kids) = ``.
+    DO lv_count TIMES.
+      lv_kids = |{ lv_kids }{ 3 + 2 * sy-index } 0 R |.
+    ENDDO.
+    DATA(lt_objects) = VALUE string_table(
+      ( `<< /Type /Catalog /Pages 2 0 R >>` )
+      ( |<< /Type /Pages /Kids [{ lv_kids }] /Count { lv_count } >>| )
+      ( `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>` )
+      ( `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>` ) ).
+    LOOP AT lt_streams INTO lv_stream.
+      DATA(lv_content) = 4 + 2 * sy-tabix.
+      APPEND |<< /Type /Page /Parent 2 0 R /MediaBox [0 0 { lc_page_width } { lc_page_height }] |
+          && |/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents { lv_content } 0 R >>| TO lt_objects.
+      lv_stream = replace( val  = lv_stream
+                           sub  = lc_pages
+                           with = |{ lv_count }|
+                           occ  = 0 ).
+      APPEND |<< /Length { strlen( lv_stream ) } >>{ lv_nl }stream{ lv_nl }{ lv_stream }{ lv_nl }endstream| TO lt_objects.
+    ENDLOOP.
+
+    "ASCII only - the offsets of the cross-reference table are lengths
+    result = |%PDF-1.4{ lv_nl }|.
+    LOOP AT lt_objects INTO DATA(lv_object).
+      APPEND strlen( result ) TO lt_offsets.
+      result = result && |{ sy-tabix } 0 obj{ lv_nl }{ lv_object }{ lv_nl }endobj{ lv_nl }|.
+    ENDLOOP.
+    DATA(lv_xref) = strlen( result ).
+    result = result && |xref{ lv_nl }0 { lines( lt_objects ) + 1 }{ lv_nl }0000000000 65535 f { lv_nl }|.
+    LOOP AT lt_offsets INTO DATA(lv_offset).
+      result = result && |{ lv_offset WIDTH = 10 ALIGN = RIGHT PAD = '0' } 00000 n { lv_nl }|.
+    ENDLOOP.
+    result = result && |trailer{ lv_nl }<< /Size { lines( lt_objects ) + 1 } /Root 1 0 R >>{ lv_nl }|
+                    && |startxref{ lv_nl }{ lv_xref }{ lv_nl }%%EOF{ lv_nl }|.
+
+  ENDMETHOD.
+
+
+  METHOD pdf_escape.
+
+    CONSTANTS lc_euro TYPE x LENGTH 3 VALUE 'E282AC'.
+    DATA lv_byte1 TYPE i.
+    DATA lv_byte2 TYPE i.
+    DATA lv_code TYPE i.
+
+    result = replace( val = val sub = `\` with = `\\` occ = 0 ).
+    result = replace( val = result sub = `(` with = `\(` occ = 0 ).
+    result = replace( val = result sub = `)` with = `\)` occ = 0 ).
+    "ASCII only - as it is
+    IF xstrlen( to_utf8( result ) ) = strlen( result ).
+      RETURN.
+    ENDIF.
+
+    DATA(lv_in) = result.
+    CLEAR result.
+    DO strlen( lv_in ) TIMES.
+      DATA(lv_char) = substring( val = lv_in off = sy-index - 1 len = 1 ).
+      DATA(lv_bytes) = to_utf8( lv_char ).
+      CASE xstrlen( lv_bytes ).
+        WHEN 1.
+          result = result && lv_char.
+          CONTINUE.
+        WHEN 2.
+          "U+0080 to U+07FF - WinAnsiEncoding is Latin-1 from U+00A0 on
+          lv_byte1 = lv_bytes+0(1).
+          lv_byte2 = lv_bytes+1(1).
+          lv_code = ( lv_byte1 MOD 32 ) * 64 + lv_byte2 MOD 64.
+          IF lv_code < 160 OR lv_code > 255.
+            lv_code = 63.
+          ENDIF.
+        WHEN OTHERS.
+          "the euro sign, else ?
+          lv_code = COND #( WHEN lv_bytes = lc_euro THEN 128 ELSE 63 ).
+      ENDCASE.
+      IF lv_code = 63.
+        result = result && `?`.
+      ELSE.
+        result = |{ result }\\{ lv_code DIV 64 }{ lv_code MOD 64 DIV 8 }{ lv_code MOD 8 }|.
+      ENDIF.
+    ENDDO.
 
   ENDMETHOD.
 
@@ -7103,6 +7832,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         WHEN `3` OR `POSITIVE`    THEN `3`
         WHEN `5` OR `INFORMATION` THEN `5`
         ELSE `0` ).
+      IF kind = `COLOR`.
+        result = SWITCH #( lv_level
+          WHEN `1` THEN `Error`
+          WHEN `2` THEN `Critical`
+          WHEN `3` THEN `Good`
+          ELSE `Neutral` ).
+        RETURN.
+      ENDIF.
       IF kind = `ICON`.
         result = SWITCH #( lv_level
           WHEN `1` THEN `sap-icon://error`
@@ -7129,6 +7866,12 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
                lv_path && ` === 1 ? 'sap-icon://error' : (` &&
                lv_path && ` === 2 ? 'sap-icon://alert' : (` &&
                lv_path && ` === 5 ? 'sap-icon://message-information' : ''))) }`.
+      RETURN.
+    ENDIF.
+    IF kind = `COLOR`.
+      result = `{= ` && lv_path && ` === 3 ? 'Good' : (` &&
+               lv_path && ` === 1 ? 'Error' : (` &&
+               lv_path && ` === 2 ? 'Critical' : 'Neutral')) }`.
       RETURN.
     ENDIF.
     result = `{= ` && lv_path && ` === 3 ? 'Success' : (` &&

@@ -197,15 +197,15 @@ ENDCLASS.
 ```
 
 Overridable steps per floorplan:
-- **List Report**: `render_page`, `render_filter_bar`, `render_table`, `render_toolbar`, `render_column`, `render_cell`, `on_row_press`, `on_create`, `on_action`, `execute_action`, `render_action_buttons`, `open_created`, `on_navigated`, `load_data`, `get_where_clause`, `get_line_item_fields`, `get_selection_fields`, `get_row_key_fields`, `get_line_item_actions`, `get_line_item_intents`, `get_visible_columns`, `get_missing_filters`, `on_nav_path`, `on_intent`, `on_export`, `render_export_button`, `init_variants`, `get_action_rows`, `apply_filter_presets`, `render_variant_controls`, `render_variant_popup`, `render_column_popup`, `on_variant_event`, `capture_variant`, `apply_variant`, `apply_row_states`, `fill_draft_status`, `update_action_state`, `get_action_enabled`, `has_row_column`, `create_filter`, `update_filter_tokens`, `take_filter_inputs`, `apply_presentation_variants`, `on_filter_event`, `render_condition_popup`, `render_adapt_popup`, `get_adaptable_fields`, `clear_rows`, `is_initial_load`, `apply_text_columns`, `get_text_column`, `has_selection`, `get_condition_operators`, `get_ordered_columns`, `get_variant_key`, `render_toolbar_content`, `render_toolbar_search`, `get_row_columns`, `reload_rows`, `render_grid_table`, `render_grid_column`, `apply_analytics`, `read_aggregates`, `add_row_columns`, `get_selected_rows`, `add_new_drafts`, `get_filter_group`, `on_event`
+- **List Report**: `render_page`, `render_filter_bar`, `render_table`, `render_toolbar`, `render_column`, `render_cell`, `on_row_press`, `on_create`, `on_action`, `execute_action`, `render_action_buttons`, `open_created`, `on_navigated`, `load_data`, `get_where_clause`, `get_line_item_fields`, `get_selection_fields`, `get_row_key_fields`, `get_line_item_actions`, `get_line_item_intents`, `get_visible_columns`, `get_missing_filters`, `on_nav_path`, `on_intent`, `on_export`, `on_export_pdf`, `get_export_rows`, `render_export_button`, `init_variants`, `get_action_rows`, `apply_filter_presets`, `render_variant_controls`, `render_variant_popup`, `render_column_popup`, `on_variant_event`, `capture_variant`, `apply_variant`, `apply_row_states`, `fill_draft_status`, `update_action_state`, `get_action_enabled`, `has_row_column`, `create_filter`, `update_filter_tokens`, `take_filter_inputs`, `apply_presentation_variants`, `on_filter_event`, `render_condition_popup`, `render_adapt_popup`, `get_adaptable_fields`, `clear_rows`, `is_initial_load`, `apply_text_columns`, `get_text_column`, `has_selection`, `get_condition_operators`, `get_ordered_columns`, `get_variant_key`, `render_toolbar_content`, `render_toolbar_search`, `get_row_columns`, `reload_rows`, `render_grid_table`, `render_grid_column`, `apply_analytics`, `read_aggregates`, `add_row_columns`, `get_selected_rows`, `add_new_drafts`, `get_filter_group`, `on_event`, `apply_stamp_columns`, `get_stamp_column`
 - **Worklist**: everything of the list report (it is a subclass of it), plus `load_segments`
 - **Tree**: everything of the list report (it is a subclass of it), plus `get_hierarchy`, `get_delete_mode`, `build_tree_rows`, `refresh_tree_state`, `get_node_key`, `get_node_row`, `get_selected_node`, `on_create_child`, `render_delete_popup`, `delete_node`, `read_child_nodes`, `delete_descendants`
 - **Flexible Column Layout** (`z2ui5_cl_rap_fcl`): `dispatch`, `open_column`, `close_column`, `render`, `render_skeleton`, `update_layout`, `get_column_app`, `is_column_dirty`
-- **Object Page**: `render_page`, `render_header_title`, `render_actions`, `render_header_content`, `render_sections`, `render_section_content`, `render_section_form`, `render_section_fields`, `render_section_table`, `get_sections`, `save_data`, `delete_data`, `reload_data`, `show_not_found`, `discard_draft`, `load_child_rows`, `get_association_target`, `get_child_filter`, `get_child_context`, `on_child_create`, `get_bdef`, `get_root_keys`, `get_own_keys`, `start_draft`, `save_draft`, `find_created_record`, `get_link`, `on_action`, `execute_action`, `get_record_actions`, `get_identification_fields`, `render_section_actions`, `render_action_buttons`, `on_child_action`, `execute_child_action`, `open_created`, `on_child_row`, `format_value`, `load_permissions`, `get_field_for_edit`, `read_own_draft`, `read_draft_status`, `resume_draft`, `render_draft_info`, `get_disabled_actions`, `apply_start_mode`, `get_custom_sections`, `render_section`, `render_custom_section`, `get_side_effect_fields`, `on_side_effect`, `get_admin_fields`, `render_admin_fields`, `get_change_documents`, `get_path_children`, `render_path_input`, `add_path_token`, `delete_path_token`, `get_path_as_child`, `get_token_key`, `get_token_keys`, `read_child_rows`, `add_row_flags`, `render_child_cell`, `on_child_row_add`, `on_child_row_delete`, `get_child_original`, `write_children`, `cancel_edit`, `confirm_discard`, `get_child_entity`, `render_record_actions`, `get_footer_actions`, `render_footer`, `is_action_in_draft`, `leave_embedded_draft`, `get_entry_url`, `remember_new_draft`, `get_determine_actions`, `run_determine_actions`, `apply_child_variant`, `order_child_tree`, `is_section_hidden`, `render_collection_blocks`, `get_collection_facets`, `render_data_point`, `render_header_facet`, `render_chart_reference`, `render_association_form`, `read_to_one`, `render_address`, `get_connected_fields`, `get_connected_text`, `on_quick_view`, `on_event`
+- **Object Page**: `render_page`, `render_header_title`, `render_actions`, `render_header_content`, `render_sections`, `render_section_content`, `render_section_form`, `render_section_fields`, `render_section_table`, `get_sections`, `save_data`, `delete_data`, `reload_data`, `show_not_found`, `discard_draft`, `load_child_rows`, `get_association_target`, `get_child_filter`, `get_child_context`, `on_child_create`, `get_bdef`, `get_root_keys`, `get_own_keys`, `start_draft`, `save_draft`, `find_created_record`, `get_link`, `on_action`, `execute_action`, `get_record_actions`, `get_identification_fields`, `render_section_actions`, `render_action_buttons`, `on_child_action`, `execute_child_action`, `open_created`, `on_child_row`, `format_value`, `load_permissions`, `get_field_for_edit`, `read_own_draft`, `read_draft_status`, `resume_draft`, `render_draft_info`, `get_disabled_actions`, `apply_start_mode`, `get_custom_sections`, `render_section`, `render_custom_section`, `get_side_effect_fields`, `on_side_effect`, `get_admin_fields`, `render_admin_fields`, `get_change_documents`, `get_path_children`, `render_path_input`, `add_path_token`, `delete_path_token`, `get_path_as_child`, `get_token_key`, `get_token_keys`, `read_child_rows`, `add_row_flags`, `render_child_cell`, `on_child_row_add`, `on_child_row_delete`, `get_child_original`, `write_children`, `cancel_edit`, `confirm_discard`, `get_child_entity`, `render_record_actions`, `get_footer_actions`, `render_footer`, `is_action_in_draft`, `leave_embedded_draft`, `get_entry_url`, `remember_new_draft`, `get_determine_actions`, `run_determine_actions`, `get_side_effects`, `apply_child_variant`, `order_child_tree`, `is_section_hidden`, `render_collection_blocks`, `get_collection_facets`, `render_data_point`, `render_header_facet`, `render_chart_reference`, `render_association_form`, `read_to_one`, `render_address`, `get_connected_fields`, `get_connected_text`, `on_quick_view`, `on_event`, `on_chart_action`, `execute_chart_action`, `read_chart_rows`, `on_child_tree_toggle`
 - **Overview Page**: `render_page`, `render_table_card`, `render_kpi_card`, `render_chart_card`, `render_card_link`, `load_all_cards`, `load_kpi_value`, `load_chart_rows`, `collect_card_rows`, `display`, `on_card`, `on_card_row`, `on_event`
 - **Value Help**: `render_dialog`, `render_filter_dialog`, `load_data`, `get_where_clause`, `on_confirm`, `prepare_entity`, `switch_alternative`, `on_event`
-- **Action Dialog**: `render_action_dialog`, `get_control_for_field`, `render_value_help`, `handle_value_help_confirm`, `apply_default_values`, `get_mandatory_parameters`, `apply_mandatory_parameters`, `get_missing_fields`, `on_event`
-- **Every floorplan** (`z2ui5_cl_rap_floorplan`): `select_rows`, `count_rows`, `get_read_info`, `query_rows`, `calculate_virtual_elements`, `adjust_virtual_order_by`, `aggregate_rows`, `get_load_error`, `build_filter_condition`, `build_search_condition`, `build_key_condition`, `create_host`, `select_by_keys`, `get_key_values`, `add_table_columns`, `show_action_result`, `call_action_dialog`, `call_object_page`, `call_record_page`, `call_row_page`, `render_field_input`, `prepare_value_lists`, `load_suggestions`, `open_value_help`, `apply_value_help`, `get_entity_capabilities`, `write_row`, `write_table_row`, `is_draft_enabled`, `write_draft`, `run_draft_action`, `run_action`, `is_static_action`, `lacks_action_rows`, `get_action_entries`, `get_action_button_type`, `is_hidden_by_annotation`, `navigate_to_intent`, `read_association_target`, `get_permissions`, `get_row_permissions`, `get_keys_of_row`, `read_drafts`, `read_draft_children`, `get_etag_field`, `check_etag`, `show_messages`, `render_message_view`, `render_file_field`, `render_upload_popup`, `apply_upload`, `download_file`, `get_max_file_size`, `get_default_function_name`, `apply_action_defaults`, `read_association_texts`, `get_association_text_key`, `get_text`, `refresh_value_lists`, `get_value_list_fields`, `get_value_list_key`, `apply_create_defaults`, `get_iana_time_zone`, `format_in_time_zone`, `get_invalid_fields`, `get_value_help_alternatives`, `render_file_cell`, `download_row_file`, `is_visual_data_point`, `render_data_point_cell`, `render_data_point_value`, `render_chart_cell`, `get_semantic_href`, `has_quick_view`, `render_quick_view_link`, `show_quick_view`, `render_quick_view_fields`, `get_quick_view_text`, `get_event_keys`, ...
+- **Action Dialog**: `render_action_dialog`, `get_control_for_field`, `render_value_help`, `handle_value_help_confirm`, `apply_default_values`, `get_mandatory_parameters`, `apply_mandatory_parameters`, `get_parameter_entity`, `apply_parameter_control`, `get_missing_fields`, `on_event`
+- **Every floorplan** (`z2ui5_cl_rap_floorplan`): `select_rows`, `count_rows`, `get_read_info`, `query_rows`, `calculate_virtual_elements`, `adjust_virtual_order_by`, `aggregate_rows`, `get_load_error`, `build_filter_condition`, `build_search_condition`, `build_key_condition`, `create_host`, `select_by_keys`, `get_key_values`, `add_table_columns`, `show_action_result`, `call_action_dialog`, `call_object_page`, `call_record_page`, `call_row_page`, `render_field_input`, `prepare_value_lists`, `load_suggestions`, `open_value_help`, `apply_value_help`, `get_entity_capabilities`, `write_row`, `write_table_row`, `is_draft_enabled`, `write_draft`, `run_draft_action`, `run_action`, `is_static_action`, `lacks_action_rows`, `get_action_entries`, `get_action_button_type`, `is_hidden_by_annotation`, `navigate_to_intent`, `read_association_target`, `get_permissions`, `get_row_permissions`, `get_keys_of_row`, `read_drafts`, `read_draft_children`, `get_etag_field`, `check_etag`, `show_messages`, `render_message_view`, `render_file_field`, `render_upload_popup`, `apply_upload`, `download_file`, `get_max_file_size`, `get_default_function_name`, `apply_action_defaults`, `read_association_texts`, `get_association_text_key`, `get_text`, `refresh_value_lists`, `get_value_list_fields`, `get_value_list_key`, `apply_create_defaults`, `get_iana_time_zone`, `format_in_time_zone`, `get_invalid_fields`, `get_value_help_alternatives`, `render_file_cell`, `download_row_file`, `is_visual_data_point`, `render_data_point_cell`, `render_data_point_value`, `render_chart_cell`, `get_semantic_href`, `has_quick_view`, `render_quick_view_link`, `show_quick_view`, `render_quick_view_fields`, `get_quick_view_text`, `get_event_keys`, `is_sapui5`, `render_micro_chart`, `get_connected_binding`, `format_timestamp`, `get_stamp_date_time`, `get_stamp_zone`, `apply_stamp_input`, ...
 - **Deep links** (`z2ui5_cl_rap_start`): `get_allowed_entities`, `get_extension`, `get_parameters`, `map_parameters`, `names_every_key`, `open`, `render_message`
 
 ## Extension points without a subclass
@@ -291,7 +291,7 @@ client->nav_app_call( lo_report ).
 | `get_change_documents` | the CDS entity of the record's change documents and its filter (its field = the record's field; empty: the keys) - a read-only section "Changes" |
 | `build_search_condition` | the WHERE of a free-text search instead of the `LIKE` - e.g. the keys a HANA fuzzy search found (see "CDS List Report") |
 | `adjust_hierarchy` | the hierarchy of a tree: node and parent field, the order of the siblings, the delete mode (see "CDS Tree") |
-| `get_determine_actions` | the determine actions the object page runs in the draft after a change - name the field (or a composition, `*` any change), value the action; the BDEF source is not read (since 2026-12) |
+| `get_determine_actions` | the determine actions the object page runs in the draft after a change - name the field (or a composition, `*` any change), value the action - on top of those the object page reads from the BDEF's `side effects` where it can read the source (on-premise, through ADT; since 2026-12) |
 
 The built-in texts are German for a German logon (`sy-langu` `D`) and
 otherwise the text pool of `z2ui5_cl_rap_floorplan` (English, translatable in
@@ -430,6 +430,7 @@ the subclasses the floorplan opens (the object page, the value help).
 | --- | --- |
 | writing a database table (`write_table_row`) | DD02L, `S_TABU_NAM` and `ENQUEUE_E_TABLE` are not released: `get_capabilities` reports no table, a table is read-only, and `write_table_row` answers "read-only" - write through a RAP business object |
 | the DDL source (`DDDDLSRC`) | not released: not read; a CDS hierarchy named by `@OData.hierarchy.recursiveHierarchy` is not parsed, a tree needs `@Hierarchy.parentChild`, `@ObjectModel.hierarchy.association` or a parent association |
+| the BDEF source | no released reader of a behavior definition's `side effects`: the determine actions after a change are the extension's only (`get_determine_actions`) |
 | associations of other entity kinds | XCO describes associations for view entities and projection views here - a classic DDIC-based view, an abstract or a custom entity has none (`resolve_association` still can name them) |
 | layer of a single metadata extension | the 2305 API set gives the merged annotations of all extensions, not each extension with its layer; `merge_annotation_layers` takes single layers as soon as a release offers them |
 
@@ -767,7 +768,7 @@ Renders a Fiori-Elements-style list report for any CDS view, driven entirely by 
 - Sorting in the database - a select of the columns and a direction button, the default from `@UI.presentationVariant`; "More" loads the next rows from the database
 - Actions from `@UI.lineItem` `#FOR_ACTION` (toolbar on the selected rows, or inline per row); links and launchpad navigations from `#WITH_URL`, `#WITH_NAVIGATION_PATH`, `#WITH_INTENT_BASED_NAVIGATION` and `#FOR_INTENT_BASED_NAVIGATION`
 - Mandatory and single-value filters from `@Consumption.filter`
-- Views per user (filters, the filter fields, search, sort order, the columns - hidden, order, width -, the group field; one the default, each public or private and applied automatically or not), a columns dialog (visible, order, width, group by), and the export of every matching row as a CSV file - up to 10,000 rows
+- Views per user (filters, the filter fields, search, sort order, the columns - hidden, order, width -, the group field; one the default, each public or private and applied automatically or not), a columns dialog (visible, order, width, group by), and the export of every matching row as a CSV file or a PDF document - up to 10,000 rows
 (`cv_export_max`); a larger result is cut there, and the list says so
 - Filters by type (lists, dates, date ranges, MultiInputs with tokens), "define conditions", "adapt filters", the error state of a missing mandatory filter
 - Grouping (`@UI.presentationVariant.groupBy` or the user's group field): the rows ordered by it in the database, a group header per value
@@ -1451,8 +1452,8 @@ Display:
 - **Connected fields** (`#AS_CONNECTED_FIELDS`) by their template.
 - **Filter facets** (`purpose: #FILTER`) group the fields of adapt filters.
 
-Not done: a PDF export (the export stays CSV) and the micro charts of
-`sap.suite.ui.microchart` (SAPUI5 only).
+Not done in this round - done in the second round, below: a PDF export
+and the micro charts of `sap.suite.ui.microchart` (SAPUI5 only).
 
 Appended components: `ty_s_field_info` (`entry_type`, `entry_url`,
 `is_time_zone`, `time_zone_ref`, `value_helps`, `value_criticality`,
@@ -1473,6 +1474,62 @@ the list report's `ty_s_column` (`group`). New types: `ty_t_value_help`,
 `ty_s_alternative`/`ty_t_alternative`. New public methods of
 `z2ui5_cl_rap_util`: `is_safe_url`, `criticality_level`,
 `get_value_criticality`.
+
+### 2026-12, second round
+
+The rest of the feature showcase, 1:1 with Fiori elements wherever SAPUI5
+has the control. No signature changed: new protected steps (listed above),
+appended components and optional parameters. What still has to be clicked
+through on a system is in `docs/system-test.md` (14).
+
+- **Micro charts** on SAPUI5 (`is_sapui5`, `render_micro_chart`): a
+  `@UI.chart` is a Bullet, Radial, HarveyBall, Area, Line, Column,
+  StackedBar or Comparison micro chart - in the header, as a section and as
+  a table column - with the thresholds of its criticality calculation,
+  target, forecast, minimum and maximum, and its description. On OpenUI5 the
+  sap.m drawing of the first round stays.
+- **Chart actions**: the actions of a `@UI.chart` are buttons at the chart;
+  for a chart of an association they run on its rows (event
+  `CHART_ACTION`).
+- **Columns**: `#AS_CONNECTED_FIELDS` in the list and in child tables;
+  child tables also show `#AS_FIELDGROUP` and `#WITH_URL` cells.
+- **Time stamps** in their time zone in tables and while editing (a
+  DateTimePicker), `UTCLONG` and `@Semantics.dateTime` included
+  (`mt_stamp_input`, `apply_stamp_input`, `apply_stamp_columns`).
+- **Quick views** of a draft row and of a target that is a draft only.
+- **Tree child tables** expand and collapse per node (event
+  `CHILD_TREE_TOGGLE`).
+- **Deep action parameters**: the dialog finds the abstract entity of a
+  `deep parameter` (`z2ui5_cl_rap_util=>entity_of_type`, constructor
+  parameter `entity_name`) and sets `%CONTROL` of a parameter `with control`
+  (`apply_parameter_control`). As in Fiori elements, it asks for the fields
+  of the root.
+- **Side effects from the BDEF**: a `determine action ... executed on`
+  field, composition or `$self` runs after the change, read from the
+  `side effects { }` of the behavior - and of its base for a projection
+  with `use side effects` (`z2ui5_cl_rap_util=>parse_side_effects`,
+  `read_side_effects`; `get_side_effects`). No table holds a BDEF source:
+  on-premise `z2ui5_cl_rap_platform=>read_bdef_source` reads the ADT
+  resource of the BDEF in the own system as the current user, once per
+  BDEF. Without ADT (production systems, ABAP Cloud) the extension names
+  them, as before.
+- **Export as PDF**: the export button is a split button - a spreadsheet,
+  or from its menu a PDF document written in plain ABAP
+  (`z2ui5_cl_rap_util=>to_pdf`, event `EXPORT_PDF`, text
+  `cs_text-export_pdf`).
+
+Appended components: `ty_s_field_info` (`datapoint_forecast_field`,
+`datapoint_min_value`, `is_timestamp`), `ty_s_crit_calc`
+(`deviation_low_field`, `tolerance_low_field`, `tolerance_high_field`,
+`deviation_high_field`), `ty_s_chart` (`description`, `actions`), the
+floorplan's `cs_text` (`export_pdf`), the object page's `cs_event`
+(`chart_action`, `child_tree_toggle`) and `cs_row_flag` (`expand`,
+`hidden`), the list report's `cs_event` (`export_pdf`) and `cs_row_column`
+(`stamp_prefix`). New types: `ty_s_side_effect`/`ty_t_side_effect`,
+`ty_s_bdef_side_effects`, the floorplan's
+`ty_s_stamp_input`/`ty_t_stamp_input`. New public methods of
+`z2ui5_cl_rap_util`: `resolve_crit_calc`, `entity_of_type`,
+`parse_side_effects`, `read_side_effects`, `read_bdef_source`, `to_pdf`.
 
 ## Development
 

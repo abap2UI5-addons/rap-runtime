@@ -50,6 +50,7 @@ CLASS ltcl_object_page DEFINITION FINAL
     METHODS field_message_of_record    FOR TESTING RAISING cx_static_check.
     METHODS dirty_only_with_changes    FOR TESTING RAISING cx_static_check.
     METHODS header_group_no_section    FOR TESTING RAISING cx_static_check.
+    METHODS value_list_fields          FOR TESTING RAISING cx_static_check.
 
 ENDCLASS.
 
@@ -582,6 +583,40 @@ CLASS ltcl_object_page IMPLEMENTATION.
     lt_sections = mo_cut->get_sections( ).
     cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_sections[ field_group = `Hdr` ] ) ) ).
     cl_abap_unit_assert=>assert_true( xsdbool( line_exists( lt_sections[ field_group = `Basic` ] ) ) ).
+
+  ENDMETHOD.
+
+  METHOD value_list_fields.
+
+    "a dropdown whose entries depend on STATUS (FILTER) - and one RESULT
+    "binding and a constant, which name no field of the record
+    mo_cut->ms_entity-fields = VALUE #(
+      ( name = `TRAVELID` is_key = abap_true )
+      ( name = `STATUS` )
+      ( name       = `TRAVELUUID`
+        value_help = VALUE #( entity_name        = `Z_VH`
+                              element            = `ID`
+                              is_dropdown        = abap_true
+                              additional_binding = VALUE #(
+                                ( element = `STATE` local_element = `Status` usage = `#FILTER` )
+                                ( element = `NAME`  local_element = `TravelId` usage = `#RESULT` )
+                                ( element = `KIND`  local_constant = `A` ) ) ) ) ).
+
+    cl_abap_unit_assert=>assert_equals( act = mo_cut->get_value_list_fields( mo_cut->ms_entity-fields )
+                                        exp = VALUE string_table( ( `STATUS` ) ) ).
+
+    "the key changes with the value - the dropdowns are read again then
+    DATA(ls_record) = VALUE ty_s_travel( travelid = '1' status = 'O' ).
+    DATA(lv_open) = mo_cut->get_value_list_key( it_fields = mo_cut->ms_entity-fields
+                                                record    = ls_record ).
+    ls_record-travelid = '2'.
+    cl_abap_unit_assert=>assert_equals( act = mo_cut->get_value_list_key( it_fields = mo_cut->ms_entity-fields
+                                                                          record    = ls_record )
+                                        exp = lv_open ).
+    ls_record-status = 'A'.
+    cl_abap_unit_assert=>assert_differs( act = mo_cut->get_value_list_key( it_fields = mo_cut->ms_entity-fields
+                                                                           record    = ls_record )
+                                         exp = lv_open ).
 
   ENDMETHOD.
 

@@ -341,6 +341,9 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
     "! the text element of each dropdown value help entity - the text of
     "! its entries (prepare_value_lists; added 2026-10, third round)
     DATA mt_dropdown_text TYPE ty_t_name_value.
+    "! the values of the record the dropdowns were read with - their FILTER
+    "! bindings (refresh_value_lists, since 2026-12)
+    DATA mv_value_list_key TYPE string.
 
     " what load_suggestions( ) needs of a value help entity, kept by
     " prepare_value_lists( ) so a keystroke reads no metadata (added
@@ -523,7 +526,34 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
     "! value help - run it before rendering the controls of those fields
     METHODS prepare_value_lists
       IMPORTING
-        it_fields TYPE z2ui5_cl_rap_util=>ty_t_field_info.
+        it_fields TYPE z2ui5_cl_rap_util=>ty_t_field_info
+        "the structure being edited - a dropdown's additional bindings
+        "with usage FILTER restrict its entries by it, as the value help
+        "(since 2026-12)
+        record    TYPE data OPTIONAL.
+
+    "! read the dropdowns again when a field their FILTER bindings name
+    "! has another value than when they were read (since 2026-12)
+    METHODS refresh_value_lists
+      IMPORTING
+        it_fields TYPE z2ui5_cl_rap_util=>ty_t_field_info
+        record    TYPE data.
+
+    "! the fields of the record the dropdowns' FILTER bindings name - a
+    "! change of one of them reads the dropdowns again (since 2026-12)
+    METHODS get_value_list_fields
+      IMPORTING
+        it_fields     TYPE z2ui5_cl_rap_util=>ty_t_field_info
+      RETURNING
+        VALUE(result) TYPE string_table.
+
+    "! the values of the fields get_value_list_fields names, as one string
+    METHODS get_value_list_key
+      IMPORTING
+        it_fields     TYPE z2ui5_cl_rap_util=>ty_t_field_info
+        record        TYPE data
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! the suggestions for what the user typed into the input of a field
     "! with a value help (cv_event_suggest): the rows of the value help
@@ -2033,6 +2063,43 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD refresh_value_lists.
+    IF get_value_list_key( it_fields = it_fields
+                           record    = record ) <> mv_value_list_key.
+      prepare_value_lists( it_fields = it_fields
+                           record    = record ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_value_list_fields.
+    LOOP AT it_fields INTO DATA(ls_field)
+      WHERE value_help-is_dropdown = abap_true AND is_hidden = abap_false.
+      LOOP AT ls_field-value_help-additional_binding INTO DATA(ls_bind)
+        WHERE local_element IS NOT INITIAL.
+        IF ls_bind-usage IS NOT INITIAL AND to_upper( ls_bind-usage ) NS `FILTER`.
+          CONTINUE.
+        ENDIF.
+        DATA(lv_local) = to_upper( ls_bind-local_element ).
+        IF NOT line_exists( result[ table_line = lv_local ] ).
+          APPEND lv_local TO result.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD get_value_list_key.
+    FIELD-SYMBOLS <lv_key_value> TYPE any.
+    LOOP AT get_value_list_fields( it_fields ) INTO DATA(lv_name).
+      ASSIGN COMPONENT lv_name OF STRUCTURE record TO <lv_key_value>.
+      IF sy-subrc = 0.
+        result = |{ result }{ lv_name }={ <lv_key_value> };|.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD prepare_value_lists.
 
     DATA lt_comp TYPE cl_abap_structdescr=>component_table.
@@ -2044,7 +2111,14 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
     DATA lr_rows TYPE REF TO data.
     FIELD-SYMBOLS <lt_fixed> TYPE ty_t_name_value.
 
-    CLEAR: mr_value_lists, mt_dropdown_text.
+    DATA lv_list_where TYPE string.
+    DATA lt_list_filters TYPE z2ui5_cl_rap_util=>ty_t_name_value.
+
+    CLEAR: mr_value_lists, mt_dropdown_text, mv_value_list_key.
+    IF record IS SUPPLIED.
+      mv_value_list_key = get_value_list_key( it_fields = it_fields
+                                              record    = record ).
+    ENDIF.
 
     LOOP AT it_fields INTO DATA(ls_field)
       WHERE value_help-is_dropdown = abap_true AND is_hidden = abap_false.
@@ -2060,7 +2134,32 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         "in the order of the element - a stable list, the same each time
         "(since 2026-11)
         DATA(ls_list_entity) = z2ui5_cl_rap_util=>read_entity( ls_field-value_help-entity_name ).
+        "restricted like the value help: the FILTER bindings, by the record
+        "and by constants (since 2026-12)
+        CLEAR lv_list_where.
+        IF record IS SUPPLIED.
+          lt_list_filters = z2ui5_cl_rap_util=>get_value_help_filters( it_bindings = ls_field-value_help-additional_binding
+                                                                      source      = record ).
+        ELSE.
+          lt_list_filters = z2ui5_cl_rap_util=>get_value_help_filters( ls_field-value_help-additional_binding ).
+        ENDIF.
+        LOOP AT lt_list_filters INTO DATA(ls_list_filter).
+          READ TABLE ls_list_entity-fields INTO DATA(ls_list_filter_field)
+            WITH KEY name = to_upper( ls_list_filter-name ).
+          IF sy-subrc <> 0.
+            CONTINUE.
+          ENDIF.
+          DATA(lv_list_cond) = build_filter_condition( is_field = ls_list_filter_field
+                                                       value    = ls_list_filter-value
+                                                       exact    = abap_true ).
+          IF lv_list_cond IS INITIAL.
+            CONTINUE.
+          ENDIF.
+          lv_list_where = COND #( WHEN lv_list_where IS INITIAL THEN lv_list_cond
+                                  ELSE |{ lv_list_where } AND { lv_list_cond }| ).
+        ENDLOOP.
         lr_rows = select_rows( entity_name = ls_field-value_help-entity_name
+                               where       = lv_list_where
                                order_by    = z2ui5_cl_rap_util=>get_default_order_by(
                                                is_entity = ls_list_entity
                                                first     = ls_field-value_help-element ) ).

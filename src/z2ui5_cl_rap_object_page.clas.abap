@@ -1086,7 +1086,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDIF.
 
-      prepare_value_lists( ms_entity-fields ).
+      prepare_value_lists( it_fields = ms_entity-fields
+                           record    = ms_data->* ).
       load_child_rows( ).
       render_page( client ).
       RETURN.
@@ -2929,6 +2930,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
   METHOD render_page.
 
+    "the dropdowns as the record's values restrict them now - a field
+    "their FILTER bindings name may have changed (since 2026-12)
+    IF mv_editable = abap_true AND ms_data IS BOUND.
+      refresh_value_lists( it_fields = ms_entity-fields
+                           record    = ms_data->* ).
+    ENDIF.
+
     DATA(lo_view) = z2ui5_cl_ui5_view_builder=>factory( ).
 
     DATA(lo_op) = lo_view->ele( n  = `View`
@@ -3690,6 +3698,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
     DATA(lt_side_effects) = COND string_table( WHEN mv_draft = abap_true AND mv_editable = abap_true
                                                THEN get_side_effect_fields( ) ).
+    "a field a dropdown's entries depend on reads them again when it
+    "changes - with or without draft (since 2026-12)
+    IF mv_editable = abap_true AND NOT line_exists( lt_side_effects[ table_line = `*` ] ).
+      APPEND LINES OF get_value_list_fields( ms_entity-fields ) TO lt_side_effects.
+    ENDIF.
 
     LOOP AT it_fields INTO DATA(ls_form_field).
       FIELD-SYMBOLS <field> TYPE any.
@@ -4203,7 +4216,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
   METHOD on_side_effect.
 
-    IF mv_draft = abap_false OR mv_editable = abap_false.
+    IF mv_editable = abap_false.
+      RETURN.
+    ENDIF.
+    "without draft nothing reaches the business object before Save - only
+    "the dropdowns that depend on the changed field are read again
+    IF mv_draft = abap_false.
+      render_page( client ).
       RETURN.
     ENDIF.
     "nothing changed - nothing to update (a change event without a change)

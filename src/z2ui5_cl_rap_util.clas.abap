@@ -3114,6 +3114,12 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-is_language = is_true( lv_val ).
         WHEN `SEMANTICS.TIMEZONE`.
           cs_field-is_time_zone = is_true( lv_val ).
+        WHEN `SEMANTICS.DATETIME`.
+          "@Semantics.dateTime: true on a packed number - a time stamp
+          "(since 2026-12)
+          IF is_true( lv_val ).
+            cs_field-is_timestamp = abap_true.
+          ENDIF.
         WHEN `SEMANTICS.TIMEZONEREFERENCE`.
           cs_field-time_zone_ref = to_upper( strip_quotes( lv_val ) ).
         WHEN `CONSUMPTION.HIDDEN`.

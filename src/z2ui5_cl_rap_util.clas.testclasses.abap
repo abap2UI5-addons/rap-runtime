@@ -581,10 +581,14 @@ CLASS ltcl_annotations IMPLEMENTATION.
 
     apply( it_elements = VALUE #(
       ( element = `STATUS`     key = `SEMANTICS.TIMEZONE`          value = `true` )
-      ( element = `TOTALPRICE` key = `SEMANTICS.TIMEZONEREFERENCE` value = `'Status'` ) ) ).
+      ( element = `TOTALPRICE` key = `SEMANTICS.TIMEZONEREFERENCE` value = `'Status'` )
+      ( element = `STATUSCRIT` key = `SEMANTICS.DATETIME`          value = `true` ) ) ).
 
     cl_abap_unit_assert=>assert_true( field( `STATUS` )-is_time_zone ).
     cl_abap_unit_assert=>assert_equals( exp = `STATUS` act = field( `TOTALPRICE` )-time_zone_ref ).
+    " @Semantics.dateTime marks a packed number as a time stamp
+    cl_abap_unit_assert=>assert_true( field( `STATUSCRIT` )-is_timestamp ).
+    cl_abap_unit_assert=>assert_false( field( `STATUS` )-is_timestamp ).
 
   ENDMETHOD.
 

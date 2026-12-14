@@ -744,6 +744,35 @@ CLASS z2ui5_cl_rap_util DEFINITION
         exposed      TYPE string_table,
       END OF ty_s_ddl_associations.
 
+    " one statement of the side effects { } block of a behavior (added
+    " 2026-12): its trigger - kind FIELD, ENTITY (a composition), ACTION
+    " or SELF, and the name (upper case); a determine action ... executed
+    " on ... is one entry per trigger, the action in determine_action.
+    " What it affects: fields, entities (associations), $self, the
+    " permissions, the messages
+    TYPES:
+      BEGIN OF ty_s_side_effect,
+        trigger_kind        TYPE string,
+        trigger             TYPE string,
+        determine_action    TYPE string,
+        affects_fields      TYPE string_table,
+        affects_entities    TYPE string_table,
+        affects_self        TYPE abap_bool,
+        affects_permissions TYPE abap_bool,
+        affects_messages    TYPE abap_bool,
+      END OF ty_s_side_effect.
+
+    TYPES ty_t_side_effect TYPE STANDARD TABLE OF ty_s_side_effect WITH EMPTY KEY.
+
+    " what parse_side_effects finds for one behavior of a BDEF source: its
+    " side effects, and use_base - a projection that takes the side
+    " effects of its base (use side effects)
+    TYPES:
+      BEGIN OF ty_s_bdef_side_effects,
+        effects  TYPE ty_t_side_effect,
+        use_base TYPE abap_bool,
+      END OF ty_s_bdef_side_effects.
+
     " an entry of @UI.lineItem, @UI.identification or @UI.fieldGroup whose
     " value is an association path ('_Tags.TagId') - the values of a 1:n
     " child shown as the tokens of a MultiInput (added 2026-10, third
@@ -1220,6 +1249,36 @@ CLASS z2ui5_cl_rap_util DEFINITION
       IMPORTING
         absolute_name TYPE string
         relative_name TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! The side effects { } of the behavior for entity_name in a BDEF
+    "! source (added 2026-12) - with use_base when the source (a
+    "! projection) says use side effects
+    CLASS-METHODS parse_side_effects
+      IMPORTING
+        source        TYPE string
+        entity_name   TYPE string
+      RETURNING
+        VALUE(result) TYPE ty_s_bdef_side_effects.
+
+    "! The side effects of entity_name, whose behavior is in the BDEF bdef:
+    "! its own, and for a projection that uses them those of its base
+    "! (the BDEF of the projection's base, the behavior of the entity's
+    "! base). Empty where the BDEF source cannot be read (ABAP Cloud, no
+    "! ADT) - then the extension names them (added 2026-12)
+    CLASS-METHODS read_side_effects
+      IMPORTING
+        bdef          TYPE string
+        entity_name   TYPE string
+      RETURNING
+        VALUE(result) TYPE ty_t_side_effect.
+
+    "! the source of a BDEF, read once per BDEF - empty when it cannot be
+    "! read (z2ui5_cl_rap_platform=>read_bdef_source; added 2026-12)
+    CLASS-METHODS read_bdef_source
+      IMPORTING
+        bdef          TYPE string
       RETURNING
         VALUE(result) TYPE string.
 
@@ -2313,6 +2372,18 @@ CLASS z2ui5_cl_rap_util DEFINITION
 
     "! the associations per entity for the rest of the ABAP session
     CLASS-DATA gt_assoc_cache TYPE STANDARD TABLE OF ty_s_assoc_cache WITH EMPTY KEY.
+
+    "! the BDEF sources read (name, source) for the rest of the ABAP
+    "! session - an empty one too (added 2026-12)
+    CLASS-DATA gt_bdef_source TYPE ty_t_name_value.
+
+    "! one statement of a side effects { } block, its tokens without the
+    "! semicolon: an entry per trigger (added 2026-12)
+    CLASS-METHODS parse_side_effect
+      IMPORTING
+        statement     TYPE string_table
+      RETURNING
+        VALUE(result) TYPE ty_t_side_effect.
 
     CLASS-METHODS read_associations_level
       IMPORTING
@@ -4734,6 +4805,222 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     ENDDO.
 
     result = concat_lines_of( table = lt_and sep = ` AND ` ).
+
+  ENDMETHOD.
+
+
+  METHOD parse_side_effects.
+
+    DATA(lt_tokens) = tokenize_ddl( source ).
+    LOOP AT lt_tokens ASSIGNING FIELD-SYMBOL(<lv_token>).
+      <lv_token> = to_upper( <lv_token> ).
+    ENDLOOP.
+    DATA(lv_count) = lines( lt_tokens ).
+    DATA(lv_entity) = to_upper( entity_name ).
+
+    "use side effects; - in the header of a projection or in its behavior
+    DATA(lv_idx) = 1.
+    WHILE lv_idx + 2 <= lv_count.
+      IF lt_tokens[ lv_idx ] = `USE` AND lt_tokens[ lv_idx + 1 ] = `SIDE` AND lt_tokens[ lv_idx + 2 ] = `EFFECTS`
+        AND ( lv_idx + 3 > lv_count OR lt_tokens[ lv_idx + 3 ] = `;` ).
+        result-use_base = abap_true.
+      ENDIF.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+
+    "define behavior for ENTITY ... { - the body of the entity's behavior
+    DATA(lv_start) = 0.
+    lv_idx = 1.
+    WHILE lv_idx + 3 <= lv_count.
+      IF lt_tokens[ lv_idx ] = `DEFINE` AND lt_tokens[ lv_idx + 1 ] = `BEHAVIOR`
+        AND lt_tokens[ lv_idx + 2 ] = `FOR` AND lt_tokens[ lv_idx + 3 ] = lv_entity.
+        lv_start = lv_idx + 4.
+        EXIT.
+      ENDIF.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+    IF lv_start = 0.
+      RETURN.
+    ENDIF.
+    WHILE lv_start <= lv_count AND lt_tokens[ lv_start ] <> `{`.
+      lv_start = lv_start + 1.
+    ENDWHILE.
+
+    "side effects { ... } at the first level of the body
+    DATA(lv_depth) = 0.
+    DATA(lv_block) = 0.
+    lv_idx = lv_start.
+    WHILE lv_idx <= lv_count.
+      CASE lt_tokens[ lv_idx ].
+        WHEN `{`.
+          lv_depth = lv_depth + 1.
+        WHEN `}`.
+          lv_depth = lv_depth - 1.
+          IF lv_depth = 0.
+            EXIT.
+          ENDIF.
+        WHEN `SIDE`.
+          IF lv_depth = 1 AND lv_idx + 2 <= lv_count
+            AND lt_tokens[ lv_idx + 1 ] = `EFFECTS` AND lt_tokens[ lv_idx + 2 ] = `{`.
+            lv_block = lv_idx + 3.
+            EXIT.
+          ENDIF.
+      ENDCASE.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+    IF lv_block = 0.
+      RETURN.
+    ENDIF.
+
+    "its statements, up to the closing brace
+    DATA lt_statement TYPE string_table.
+    lv_depth = 0.
+    lv_idx = lv_block.
+    WHILE lv_idx <= lv_count.
+      DATA(lv_word) = lt_tokens[ lv_idx ].
+      IF lv_word = `}` AND lv_depth = 0.
+        EXIT.
+      ENDIF.
+      CASE lv_word.
+        WHEN `(`.
+          lv_depth = lv_depth + 1.
+        WHEN `)`.
+          lv_depth = lv_depth - 1.
+      ENDCASE.
+      IF lv_word = `;` AND lv_depth = 0.
+        APPEND LINES OF parse_side_effect( lt_statement ) TO result-effects.
+        CLEAR lt_statement.
+      ELSE.
+        APPEND lv_word TO lt_statement.
+      ENDIF.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+
+  ENDMETHOD.
+
+
+  METHOD parse_side_effect.
+
+    DATA lt_triggers TYPE ty_t_side_effect.
+    DATA(lv_count) = lines( statement ).
+    DATA(lv_idx) = 1.
+    DATA(lv_action) = ``.
+
+    "determine action NAME executed on TRIGGERS affects TARGETS
+    IF lv_count >= 3 AND statement[ 1 ] = `DETERMINE` AND statement[ 2 ] = `ACTION`.
+      lv_action = statement[ 3 ].
+      lv_idx = 4.
+      IF lv_idx + 1 <= lv_count AND statement[ lv_idx ] = `EXECUTED` AND statement[ lv_idx + 1 ] = `ON`.
+        lv_idx = lv_idx + 2.
+      ENDIF.
+    ENDIF.
+
+    "the triggers, up to affects
+    WHILE lv_idx <= lv_count AND statement[ lv_idx ] <> `AFFECTS`.
+      DATA(lv_word) = statement[ lv_idx ].
+      CASE lv_word.
+        WHEN `FIELD` OR `ENTITY` OR `ACTION`.
+          IF lv_idx + 1 <= lv_count.
+            APPEND VALUE #( trigger_kind     = lv_word
+                            trigger          = statement[ lv_idx + 1 ]
+                            determine_action = lv_action ) TO lt_triggers.
+            lv_idx = lv_idx + 1.
+          ENDIF.
+        WHEN `$SELF`.
+          APPEND VALUE #( trigger_kind     = `SELF`
+                          determine_action = lv_action ) TO lt_triggers.
+      ENDCASE.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+    IF lt_triggers IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    "the targets
+    DATA ls_target TYPE ty_s_side_effect.
+    lv_idx = lv_idx + 1.
+    WHILE lv_idx <= lv_count.
+      lv_word = statement[ lv_idx ].
+      CASE lv_word.
+        WHEN `FIELD`.
+          IF lv_idx + 1 <= lv_count.
+            APPEND statement[ lv_idx + 1 ] TO ls_target-affects_fields.
+            lv_idx = lv_idx + 1.
+          ENDIF.
+        WHEN `ENTITY`.
+          IF lv_idx + 1 <= lv_count.
+            APPEND statement[ lv_idx + 1 ] TO ls_target-affects_entities.
+            lv_idx = lv_idx + 1.
+          ENDIF.
+        WHEN `$SELF`.
+          ls_target-affects_self = abap_true.
+        WHEN `MESSAGES`.
+          ls_target-affects_messages = abap_true.
+        WHEN `PERMISSIONS`.
+          ls_target-affects_permissions = abap_true.
+          "( action x ) - what is inside does not matter: they are read
+          "again as a whole
+          IF lv_idx + 1 <= lv_count AND statement[ lv_idx + 1 ] = `(`.
+            WHILE lv_idx <= lv_count AND statement[ lv_idx ] <> `)`.
+              lv_idx = lv_idx + 1.
+            ENDWHILE.
+          ENDIF.
+      ENDCASE.
+      lv_idx = lv_idx + 1.
+    ENDWHILE.
+
+    LOOP AT lt_triggers INTO DATA(ls_trigger).
+      ls_target-trigger_kind = ls_trigger-trigger_kind.
+      ls_target-trigger = ls_trigger-trigger.
+      ls_target-determine_action = ls_trigger-determine_action.
+      APPEND ls_target TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD read_side_effects.
+
+    IF bdef IS INITIAL OR entity_name IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_own) = parse_side_effects( source      = read_bdef_source( bdef )
+                                       entity_name = entity_name ).
+    result = ls_own-effects.
+    IF ls_own-use_base = abap_false.
+      RETURN.
+    ENDIF.
+
+    "a projection: the side effects of the base behavior - the BDEF of the
+    "base of the projection's root, the behavior of the entity's base
+    DATA(lv_base_bdef) = parse_ddl_associations( read_ddl_source( to_upper( bdef ) ) )-base.
+    DATA(lv_base_entity) = parse_ddl_associations( read_ddl_source( to_upper( entity_name ) ) )-base.
+    IF lv_base_bdef IS INITIAL OR lv_base_entity IS INITIAL.
+      RETURN.
+    ENDIF.
+    APPEND LINES OF parse_side_effects( source      = read_bdef_source( lv_base_bdef )
+                                        entity_name = lv_base_entity )-effects TO result.
+
+  ENDMETHOD.
+
+
+  METHOD read_bdef_source.
+
+    DATA(lv_bdef) = to_upper( bdef ).
+    READ TABLE gt_bdef_source INTO DATA(ls_cached) WITH KEY name = lv_bdef.
+    IF sy-subrc = 0.
+      result = ls_cached-value.
+      RETURN.
+    ENDIF.
+    IF get_environment( ) = cs_environment-on_premise.
+      TRY.
+          result = z2ui5_cl_rap_platform=>read_bdef_source( lv_bdef ).
+        CATCH cx_root.
+          CLEAR result.
+      ENDTRY.
+    ENDIF.
+    "an empty source as well - one request per BDEF, not per page
+    APPEND VALUE #( name = lv_bdef value = result ) TO gt_bdef_source.
 
   ENDMETHOD.
 

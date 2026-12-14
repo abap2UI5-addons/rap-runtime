@@ -31,6 +31,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
     METHODS micro_chart_data_point    FOR TESTING RAISING cx_static_check.
     METHODS entity_of_derived_type    FOR TESTING RAISING cx_static_check.
+    METHODS bdef_side_effects         FOR TESTING RAISING cx_static_check.
     METHODS contact_semantics         FOR TESTING RAISING cx_static_check.
     METHODS connected_fields          FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
@@ -283,6 +284,72 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `5560.00` act = ls_field-datapoint_max_value ).
     cl_abap_unit_assert=>assert_equals( exp = `AGENCYID`
                                         act = ms_entity-fields[ name = `AGENCYNAME` ]-datapoint_target_field ).
+
+  ENDMETHOD.
+
+
+  METHOD bdef_side_effects.
+
+    DATA(lv_nl) = cl_abap_char_utilities=>newline.
+    DATA(lv_base) = |managed implementation in class /dmo/fsa_bp_r_roottp unique;{ lv_nl }|
+      && |define behavior for /DMO/FSA_R_RootTP alias Root{ lv_nl }|
+      && |\{{ lv_nl }|
+      && |  action changeCriticality;{ lv_nl }|
+      && |  association _Child \{ create; with draft; \}{ lv_nl }|
+      && |  side effects \{{ lv_nl }|
+      && |    field IntegerValue affects field ProgressIntegerValue, field RadialIntegerValue;{ lv_nl }|
+      && |    field NavigationID affects entity _Navigation; // a comment{ lv_nl }|
+      && |    action resetTimesChildCreated affects field TimesChildCreated, permissions ( action resetTimesChildCreated );{ lv_nl }|
+      && |    action overwriteTimezone affects $self;{ lv_nl }|
+      && |    determine action validateDate executed on field ValidTo affects messages;{ lv_nl }|
+      && |    $self affects permissions ( update _Child );{ lv_nl }|
+      && |    determine action updateTimes executed on entity _Child affects field TotalPieces;{ lv_nl }|
+      && |  \}{ lv_nl }|
+      && |\}{ lv_nl }|
+      && |define behavior for /DMO/FSA_R_ChildTP alias Child\{ update; \}|.
+
+    DATA(ls_root) = z2ui5_cl_rap_util=>parse_side_effects( source      = lv_base
+                                                          entity_name = `/dmo/fsa_r_roottp` ).
+    cl_abap_unit_assert=>assert_false( ls_root-use_base ).
+    cl_abap_unit_assert=>assert_equals( exp = 7 act = lines( ls_root-effects ) ).
+
+    DATA(ls_effect) = ls_root-effects[ 1 ].
+    cl_abap_unit_assert=>assert_equals( exp = `FIELD` act = ls_effect-trigger_kind ).
+    cl_abap_unit_assert=>assert_equals( exp = `INTEGERVALUE` act = ls_effect-trigger ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( ls_effect-affects_fields ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `RADIALINTEGERVALUE` act = ls_effect-affects_fields[ 2 ] ).
+
+    cl_abap_unit_assert=>assert_equals( exp = `_NAVIGATION` act = ls_root-effects[ 2 ]-affects_entities[ 1 ] ).
+    cl_abap_unit_assert=>assert_true( ls_root-effects[ 3 ]-affects_permissions ).
+    cl_abap_unit_assert=>assert_equals( exp = `ACTION` act = ls_root-effects[ 3 ]-trigger_kind ).
+    cl_abap_unit_assert=>assert_true( ls_root-effects[ 4 ]-affects_self ).
+
+    ls_effect = ls_root-effects[ 5 ].
+    cl_abap_unit_assert=>assert_equals( exp = `VALIDATEDATE` act = ls_effect-determine_action ).
+    cl_abap_unit_assert=>assert_equals( exp = `VALIDTO` act = ls_effect-trigger ).
+    cl_abap_unit_assert=>assert_true( ls_effect-affects_messages ).
+
+    cl_abap_unit_assert=>assert_equals( exp = `SELF` act = ls_root-effects[ 6 ]-trigger_kind ).
+
+    ls_effect = ls_root-effects[ 7 ].
+    cl_abap_unit_assert=>assert_equals( exp = `ENTITY` act = ls_effect-trigger_kind ).
+    cl_abap_unit_assert=>assert_equals( exp = `_CHILD` act = ls_effect-trigger ).
+    cl_abap_unit_assert=>assert_equals( exp = `UPDATETIMES` act = ls_effect-determine_action ).
+
+    " another behavior of the source has none
+    cl_abap_unit_assert=>assert_initial(
+      z2ui5_cl_rap_util=>parse_side_effects( source      = lv_base
+                                             entity_name = `/DMO/FSA_R_CHILDTP` )-effects ).
+
+    " a projection that uses those of its base, with one of its own
+    DATA(ls_proj) = z2ui5_cl_rap_util=>parse_side_effects(
+      source      = |projection;{ lv_nl }strict ( 2 );{ lv_nl }use draft;{ lv_nl }use side effects;{ lv_nl }|
+                 && |define behavior for /DMO/FSA_C_RootTP alias Root\{ use update;{ lv_nl }|
+                 && |  side effects \{ action createChildFromRoot affects entity _Child, field TimesChildCreated; \}{ lv_nl }\}|
+      entity_name = `/DMO/FSA_C_ROOTTP` ).
+    cl_abap_unit_assert=>assert_true( ls_proj-use_base ).
+    cl_abap_unit_assert=>assert_equals( exp = 1 act = lines( ls_proj-effects ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `CREATECHILDFROMROOT` act = ls_proj-effects[ 1 ]-trigger ).
 
   ENDMETHOD.
 

@@ -75,6 +75,14 @@ CLASS z2ui5_cl_rap_platform DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! the source of a behavior definition - empty when it cannot be read
+    "! (added 2026-12)
+    CLASS-METHODS read_bdef_source
+      IMPORTING
+        bdef          TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! abap_true for an active transparent table (DD02L)
     CLASS-METHODS is_transparent_table
       IMPORTING
@@ -141,6 +149,13 @@ CLASS z2ui5_cl_rap_platform IMPLEMENTATION.
 
   METHOD read_ddl_source.
     "the XCO reader writes the declarations as DDL
+    CLEAR result.
+  ENDMETHOD.
+
+
+  METHOD read_bdef_source.
+    "XCO does not give the side effects of a BDEF - the extension names
+    "its determine actions
     CLEAR result.
   ENDMETHOD.
 

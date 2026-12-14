@@ -76,6 +76,14 @@ CLASS z2ui5_cl_rap_platform DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! the source of a behavior definition - empty when it cannot be read
+    "! (added 2026-12)
+    CLASS-METHODS read_bdef_source
+      IMPORTING
+        bdef          TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! abap_true for an active transparent table (DD02L)
     CLASS-METHODS is_transparent_table
       IMPORTING
@@ -408,6 +416,43 @@ CLASS z2ui5_cl_rap_platform IMPLEMENTATION.
       WHERE ddlname = @lv_ddlname
         AND as4local = 'A'
       INTO @result.
+
+  ENDMETHOD.
+
+
+  METHOD read_bdef_source.
+
+    "no table holds it for a SELECT - the ADT resource of the BDEF in this
+    "system, read as the current user (who needs ADT authorization; an
+    "inactive /sap/bc/adt, as in production, leaves it empty)
+    DATA lo_http TYPE REF TO if_http_client.
+    DATA lv_code TYPE i.
+
+    cl_http_client=>create_internal( IMPORTING  client = lo_http
+                                     EXCEPTIONS OTHERS = 1 ).
+    IF sy-subrc <> 0 OR lo_http IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    DATA(lv_name) = replace( val  = to_lower( bdef )
+                             sub  = `/`
+                             with = `%2f`
+                             occ  = 0 ).
+    lo_http->request->set_method( `GET` ).
+    lo_http->request->set_header_field( name  = `~request_uri`
+                                        value = |/sap/bc/adt/bo/behaviordefinitions/{ lv_name }/source/main| ).
+    lo_http->request->set_header_field( name  = `Accept`
+                                        value = `text/plain` ).
+    lo_http->send( EXCEPTIONS OTHERS = 1 ).
+    IF sy-subrc = 0.
+      lo_http->receive( EXCEPTIONS OTHERS = 1 ).
+    ENDIF.
+    IF sy-subrc = 0.
+      lo_http->response->get_status( IMPORTING code = lv_code ).
+      IF lv_code = 200.
+        result = lo_http->response->get_cdata( ).
+      ENDIF.
+    ENDIF.
+    lo_http->close( EXCEPTIONS OTHERS = 1 ).
 
   ENDMETHOD.
 

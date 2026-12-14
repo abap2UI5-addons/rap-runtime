@@ -320,6 +320,10 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
     "! the collapsed nodes of the child tables with a hierarchy: name the
     "! section's component, value the node (added 2026-12)
     DATA mt_child_collapsed TYPE ty_t_name_value.
+    "! the side effects of the record's behavior and whether they were
+    "! read (get_side_effects; added 2026-12)
+    DATA mt_side_effects TYPE z2ui5_cl_rap_util=>ty_t_side_effect.
+    DATA mv_side_effects_read TYPE abap_bool.
     "! reload_data found no record (and no draft) by the keys, or the read
     "! failed (mv_read_error) - added 2026-11; a redefined reload_data
     "! that does not call it leaves it false
@@ -963,8 +967,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         VALUE(result) TYPE string_table.
 
     "! the determine actions to run in the draft after a change - name the
-    "! field or composition that runs it, value the action (extension
-    "! get_determine_actions; since 2026-12)
+    "! field or composition that runs it, value the action: those of the
+    "! BDEF's side effects (get_side_effects), then the extension
+    "! (get_determine_actions; since 2026-12)
     METHODS get_determine_actions
       RETURNING
         VALUE(result) TYPE ty_t_name_value.
@@ -978,6 +983,12 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         changed       TYPE string_table
       RETURNING
         VALUE(result) TYPE abap_bool.
+
+    "! the side effects { } of the record's behavior, read once per page
+    "! (z2ui5_cl_rap_util=>read_side_effects; added 2026-12)
+    METHODS get_side_effects
+      RETURNING
+        VALUE(result) TYPE z2ui5_cl_rap_util=>ty_t_side_effect.
 
     "! a field marked for get_side_effect_fields changed: its value into
     "! the draft, the draft read back - with what its determinations
@@ -5839,6 +5850,14 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
 
   METHOD get_determine_actions.
+    "determine action X executed on field F / entity _C / $self
+    LOOP AT get_side_effects( ) INTO DATA(ls_effect) WHERE determine_action IS NOT INITIAL.
+      DATA(lv_trigger) = COND string( WHEN ls_effect-trigger_kind = `SELF` THEN `*`
+                                      ELSE ls_effect-trigger ).
+      IF NOT line_exists( result[ name = lv_trigger value = ls_effect-determine_action ] ).
+        APPEND VALUE #( name = lv_trigger value = ls_effect-determine_action ) TO result.
+      ENDIF.
+    ENDLOOP.
     IF mo_ext IS BOUND.
       mo_ext->get_determine_actions( EXPORTING floorplan   = mv_floorplan
                                                entity_name = mv_entity_name
@@ -5910,6 +5929,16 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       result = abap_true.
     ENDIF.
 
+  ENDMETHOD.
+
+
+  METHOD get_side_effects.
+    IF mv_side_effects_read = abap_false.
+      mv_side_effects_read = abap_true.
+      mt_side_effects = z2ui5_cl_rap_util=>read_side_effects( bdef        = get_bdef( )
+                                                              entity_name = mv_entity_name ).
+    ENDIF.
+    result = mt_side_effects.
   ENDMETHOD.
 
 

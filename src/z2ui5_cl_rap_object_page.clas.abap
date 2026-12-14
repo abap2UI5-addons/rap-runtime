@@ -184,6 +184,11 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         "FIELDGROUP (also the default), IDENTIFICATION, LINEITEM, COLLECTION
         type        TYPE string,
         association TYPE string,
+        "added 2026-12: a #PRESENTATIONVARIANT_REFERENCE (PRESENTATION) or
+        "#SELECTIONPRESENTATIONVARIANT_REFERENCE (SELECTION_PRESENTATION)
+        "table - the qualifier of its variant
+        variant_kind TYPE string,
+        variant      TYPE string,
       END OF ty_s_section.
 
     TYPES ty_t_section TYPE STANDARD TABLE OF ty_s_section WITH DEFAULT KEY.
@@ -212,6 +217,13 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         "added 2026-12: the hierarchy of the child entity - its rows as a
         "tree (z2ui5_cl_rap_util=>read_hierarchy)
         hierarchy   TYPE z2ui5_cl_rap_util=>ty_s_hierarchy,
+        "added 2026-12: what the section's variant sets - the qualifier of
+        "the @UI.lineItem of the columns, the restriction of the selection
+        "variant, the order, the rows a page of the table grows by
+        line_item_qualifier TYPE string,
+        variant_where       TYPE string,
+        variant_order       TYPE string,
+        max_items           TYPE i,
       END OF ty_s_child.
 
     TYPES ty_t_child TYPE STANDARD TABLE OF ty_s_child WITH DEFAULT KEY.
@@ -922,6 +934,15 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
     "! the rows of a child with a hierarchy (is_child-hierarchy) as a
     "! tree, depth first, each indented by its level (cs_row_flag-indent)
     "! - z2ui5_cl_rap_util=>build_tree, every node expanded (since 2026-12)
+    "! what the variant of the section of is_section sets for its table:
+    "! the columns' @UI.lineItem, the restriction, the order and the page
+    "! size into cs_child (since 2026-12)
+    METHODS apply_child_variant
+      IMPORTING
+        is_section TYPE ty_s_section
+      CHANGING
+        cs_child   TYPE ty_s_child.
+
     METHODS order_child_tree
       IMPORTING
         is_child TYPE ty_s_child
@@ -1971,6 +1992,10 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDIF.
 
+      "a table by a variant: its columns, restriction and order (since
+      "2026-12)
+      apply_child_variant( EXPORTING is_section = ls_section
+                           CHANGING  cs_child   = ls_child ).
       DATA(lr_rows) = add_row_flags( EXPORTING rows     = read_child_rows( is_child  = ls_child
                                                                          it_values = lt_values )
                                      CHANGING  cs_child = ls_child ).
@@ -2852,6 +2877,18 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         IF get_identification_fields( ls_facet-target_qualifier ) IS INITIAL
           AND NOT line_exists( ms_entity-path_fields[ source    = `IDENTIFICATION`
                                                       qualifier = ls_facet-target_qualifier ] ).
+          CONTINUE.
+        ENDIF.
+      "a table by a (selection) presentation variant of the child (since
+      "2026-12)
+      ELSEIF ls_facet-type CS `PRESENTATIONVARIANT`.
+        ls_section-type = `LINEITEM`.
+        ls_section-variant_kind = COND #( WHEN ls_facet-type CS `SELECTIONPRESENTATIONVARIANT`
+                                          THEN `SELECTION_PRESENTATION`
+                                          ELSE `PRESENTATION` ).
+        ls_section-variant = ls_facet-target_qualifier.
+        CLEAR ls_section-field_group.
+        IF ls_section-association IS INITIAL.
           CONTINUE.
         ENDIF.
       ELSEIF ls_facet-type CS `LINEITEM`.
@@ -4174,13 +4211,21 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    "the columns of the child's @UI.lineItem, else its first visible fields
+    "the columns of the child's @UI.lineItem - the one the section's
+    "variant names (since 2026-12) - else its first visible fields
     DATA lt_columns TYPE z2ui5_cl_rap_util=>ty_t_field_info.
-    LOOP AT ls_child-entity-fields INTO DATA(ls_field)
-      WHERE line_item_pos > 0 AND is_hidden = abap_false.
-      APPEND ls_field TO lt_columns.
-    ENDLOOP.
-    SORT lt_columns BY line_item_pos.
+    DATA ls_field TYPE z2ui5_cl_rap_util=>ty_s_field_info.
+    IF ls_child-line_item_qualifier IS NOT INITIAL.
+      lt_columns = z2ui5_cl_rap_util=>get_line_item_columns( it_fields  = ls_child-entity-fields
+                                                             qualifier = ls_child-line_item_qualifier ).
+    ENDIF.
+    IF lt_columns IS INITIAL.
+      LOOP AT ls_child-entity-fields INTO ls_field
+        WHERE line_item_pos > 0 AND is_hidden = abap_false.
+        APPEND ls_field TO lt_columns.
+      ENDLOOP.
+      SORT lt_columns BY line_item_pos.
+    ENDIF.
     IF lt_columns IS INITIAL.
       LOOP AT ls_child-entity-fields INTO ls_field WHERE is_hidden = abap_false.
         APPEND ls_field TO lt_columns.
@@ -4212,6 +4257,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
               v = `true`
         )->a( n = `mode`
               v = lv_child_mode ).
+    "maxItems of the section's presentation variant (since 2026-12)
+    IF ls_child-max_items > 0.
+      lo_table->a( n = `growingThreshold`
+                   v = |{ ls_child-max_items }| ).
+    ENDIF.
 
     "the actions of the child's @UI.lineItem, and a new child of this
     "record - a create by association
@@ -5026,13 +5076,59 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       APPEND ls_value-name TO lt_names.
     ENDLOOP.
     "in the order of the child's presentation variant, else its keys - the
-    "same order on every read (since 2026-11)
+    "same order on every read (since 2026-11); the section's variant
+    "restricts and orders them (since 2026-12)
+    DATA(lv_child_where) = build_key_condition( lt_names ).
+    IF is_child-variant_where IS NOT INITIAL.
+      lv_child_where = |{ lv_child_where } AND ( { is_child-variant_where } )|.
+    ENDIF.
     result = select_rows( entity_name    = is_child-entity-name
-                          where          = build_key_condition( lt_names )
+                          where          = lv_child_where
                           host           = create_host( entity_name = is_child-entity-name
                                                         values      = it_values )
                           with_selection = abap_true
-                          order_by       = z2ui5_cl_rap_util=>get_default_order_by( is_child-entity ) ).
+                          order_by       = COND #( WHEN is_child-variant_order IS NOT INITIAL
+                                                   THEN is_child-variant_order
+                                                   ELSE z2ui5_cl_rap_util=>get_default_order_by( is_child-entity ) ) ).
+
+  ENDMETHOD.
+
+
+  METHOD apply_child_variant.
+
+    DATA(lv_pv) = is_section-variant.
+    DATA lv_sv TYPE string.
+    IF is_section-variant_kind IS INITIAL.
+      RETURN.
+    ENDIF.
+    IF is_section-variant_kind = `SELECTION_PRESENTATION`.
+      READ TABLE cs_child-entity-sel_pres_variants INTO DATA(ls_spv) WITH KEY qualifier = is_section-variant.
+      IF sy-subrc <> 0.
+        RETURN.
+      ENDIF.
+      lv_pv = ls_spv-presentation_qualifier.
+      lv_sv = ls_spv-selection_qualifier.
+    ENDIF.
+
+    READ TABLE cs_child-entity-presentation_variants INTO DATA(ls_pv) WITH KEY qualifier = lv_pv.
+    IF sy-subrc = 0.
+      cs_child-max_items = ls_pv-max_items.
+      IF ls_pv-visualization_type = `LINEITEM`.
+        cs_child-line_item_qualifier = ls_pv-visualization_qualifier.
+      ENDIF.
+      IF ls_pv-sort_order IS NOT INITIAL.
+        DATA(ls_sorted_entity) = cs_child-entity.
+        ls_sorted_entity-sort_order = ls_pv-sort_order.
+        cs_child-variant_order = z2ui5_cl_rap_util=>get_default_order_by( ls_sorted_entity ).
+      ENDIF.
+    ENDIF.
+    IF lv_sv IS NOT INITIAL.
+      READ TABLE cs_child-entity-selection_variants INTO DATA(ls_sv) WITH KEY qualifier = lv_sv.
+      IF sy-subrc = 0.
+        cs_child-variant_where = z2ui5_cl_rap_util=>selection_variant_where( is_variant = ls_sv
+                                                                            it_fields  = cs_child-entity-fields ).
+      ENDIF.
+    ENDIF.
 
   ENDMETHOD.
 

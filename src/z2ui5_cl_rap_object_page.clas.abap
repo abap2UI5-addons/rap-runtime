@@ -93,6 +93,8 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         updatable TYPE string VALUE `ZZUPDKZ`,
         deletable TYPE string VALUE `ZZDELKZ`,
         new       TYPE string VALUE `ZZNEWKZ`,
+        "added 2026-12: the indent of a row of a hierarchy (a CSS size)
+        indent    TYPE string VALUE `ZZINDENT`,
       END OF cs_row_flag.
 
     " a token of the MultiInput of a 1:n child: key - the child's key
@@ -207,6 +209,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         can_update  TYPE abap_bool,
         can_delete  TYPE abap_bool,
         read_only   TYPE abap_bool,
+        "added 2026-12: the hierarchy of the child entity - its rows as a
+        "tree (z2ui5_cl_rap_util=>read_hierarchy)
+        hierarchy   TYPE z2ui5_cl_rap_util=>ty_s_hierarchy,
       END OF ty_s_child.
 
     TYPES ty_t_child TYPE STANDARD TABLE OF ty_s_child WITH DEFAULT KEY.
@@ -913,6 +918,14 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         cs_child      TYPE ty_s_child
       RETURNING
         VALUE(result) TYPE REF TO data.
+
+    "! the rows of a child with a hierarchy (is_child-hierarchy) as a
+    "! tree, depth first, each indented by its level (cs_row_flag-indent)
+    "! - z2ui5_cl_rap_util=>build_tree, every node expanded (since 2026-12)
+    METHODS order_child_tree
+      IMPORTING
+        is_child TYPE ty_s_child
+        rows     TYPE REF TO data.
 
     "! the cell of a child table in edit mode - an input for a field the
     "! row may change (cs_row_flag), a key only on a new row
@@ -1964,6 +1977,10 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       IF lr_rows IS NOT BOUND.
         CONTINUE.
       ENDIF.
+      "a child with a hierarchy: its rows as a tree (since 2026-12)
+      ls_child-hierarchy = z2ui5_cl_rap_util=>read_hierarchy( ls_child-entity ).
+      order_child_tree( is_child = ls_child
+                        rows     = lr_rows ).
 
       APPEND VALUE #( name = ls_child-component
                       type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_data_ref( lr_rows ) ) ) TO lt_comp.
@@ -4270,29 +4287,49 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     ENDIF.
     DATA(lo_cells) = lo_item->ele( `cells` ).
 
+    DATA(lv_child_column) = 0.
     LOOP AT lt_columns INTO ls_field.
+      lv_child_column = lv_child_column + 1.
+      "a hierarchy: the first cell indented by the row's level (since
+      "2026-12)
+      DATA(lo_child_cell) = lo_cells.
+      IF lv_child_column = 1 AND ls_child-hierarchy-node_field IS NOT INITIAL.
+        lo_child_cell = lo_cells->ele( `HBox`
+            )->a( n = `alignItems`
+                  v = `Center` ).
+        lo_child_cell->tag( `Label`
+            )->a( n = `width`
+                  v = |\{{ cs_row_flag-indent }\}| ).
+      ENDIF.
       IF lv_child_edit = abap_true.
-        render_child_cell( io_cells  = lo_cells
+        render_child_cell( io_cells  = lo_child_cell
                            is_field  = ls_field
                            is_child  = ls_child
                            client    = client ).
+      "a file -> a link that downloads it (since 2026-12)
+      ELSEIF ls_field-is_large_object = abap_true AND ls_child-entity-keys IS NOT INITIAL.
+        render_file_cell( io_cells    = lo_child_cell
+                          is_field    = ls_field
+                          entity_name = ls_child-entity-name
+                          key_fields  = ls_child-entity-keys
+                          client      = client ).
       ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL OR ls_field-line_item_crit_field IS NOT INITIAL.
         DATA(lv_child_crit) = COND string( WHEN ls_field-line_item_crit_field IS NOT INITIAL
                                            THEN ls_field-line_item_crit_field
                                            ELSE ls_field-datapoint_crit_field ).
-        lo_cells->tag( `ObjectStatus`
+        lo_child_cell->tag( `ObjectStatus`
             )->a( n = `text`
                   v = |\{{ ls_field-name }\}|
             )->a( n = `state`
                   v = criticality_expression( lv_child_crit ) ).
         "its icon unless #WITHOUT_ICON (since 2026-10, third round)
         IF ls_field-line_item_crit_repr <> `WITHOUT_ICON`.
-          lo_cells->a( n = `icon`
-                       v = criticality_expression( crit_field = lv_child_crit
-                                                   kind       = `ICON` ) ).
+          lo_child_cell->a( n = `icon`
+                            v = criticality_expression( crit_field = lv_child_crit
+                                                        kind       = `ICON` ) ).
         ENDIF.
       ELSE.
-        lo_cells->tag( `Text`
+        lo_child_cell->tag( `Text`
             )->a( n = `text`
                   v = |\{{ ls_field-name }\}| ).
       ENDIF.
@@ -5000,6 +5037,61 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD order_child_tree.
+
+    FIELD-SYMBOLS <lt_tree_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_tree_sorted> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_tree_value> TYPE any.
+    DATA lt_tree_nodes TYPE z2ui5_cl_rap_util=>ty_t_tree_node.
+    DATA lr_tree_sorted TYPE REF TO data.
+    DATA lv_tree_parent TYPE string.
+    DATA lv_tree_node TYPE string.
+
+    IF is_child-hierarchy-node_field IS INITIAL OR is_child-hierarchy-parent_field IS INITIAL
+      OR rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN rows->* TO <lt_tree_rows>.
+    LOOP AT <lt_tree_rows> ASSIGNING FIELD-SYMBOL(<ls_tree_row>).
+      CLEAR: lv_tree_parent, lv_tree_node.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT is_child-hierarchy-node_field OF STRUCTURE <ls_tree_row> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        lv_tree_node = |{ <lv_tree_value> }|.
+      ENDIF.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT is_child-hierarchy-parent_field OF STRUCTURE <ls_tree_row> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED AND <lv_tree_value> IS NOT INITIAL.
+        lv_tree_parent = |{ <lv_tree_value> }|.
+      ENDIF.
+      APPEND VALUE #( key    = lv_tree_node
+                      parent = lv_tree_parent
+                      index  = sy-tabix ) TO lt_tree_nodes.
+    ENDLOOP.
+
+    CREATE DATA lr_tree_sorted LIKE <lt_tree_rows>.
+    ASSIGN lr_tree_sorted->* TO <lt_tree_sorted>.
+    LOOP AT z2ui5_cl_rap_util=>build_tree( it_nodes   = lt_tree_nodes
+                                           expand_all = abap_true ) INTO DATA(ls_tree_node).
+      READ TABLE <lt_tree_rows> INDEX ls_tree_node-index ASSIGNING FIELD-SYMBOL(<ls_tree_source>).
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+      APPEND <ls_tree_source> TO <lt_tree_sorted> ASSIGNING FIELD-SYMBOL(<ls_tree_target>).
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT cs_row_flag-indent OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        <lv_tree_value> = z2ui5_cl_rap_util=>get_tree_indent( ls_tree_node-level ).
+      ENDIF.
+    ENDLOOP.
+    "every row placed once - a cycle or a lost row keeps the order read
+    IF lines( <lt_tree_sorted> ) = lines( <lt_tree_rows> ).
+      <lt_tree_rows> = <lt_tree_sorted>.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD add_row_flags.
 
     DATA lt_comp TYPE cl_abap_structdescr=>component_table.
@@ -5018,6 +5110,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       APPEND VALUE #( name = lv_flag_name
                       type = lo_flag ) TO lt_comp.
     ENDLOOP.
+    APPEND VALUE #( name = cs_row_flag-indent
+                    type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ) ) TO lt_comp.
     result = add_table_columns( data       = rows
                                 it_columns = lt_comp ).
     ASSIGN result->* TO <lt_out>.

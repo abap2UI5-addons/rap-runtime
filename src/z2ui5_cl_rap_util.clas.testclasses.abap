@@ -30,6 +30,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
     METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
     METHODS micro_chart_data_point    FOR TESTING RAISING cx_static_check.
+    METHODS entity_of_derived_type    FOR TESTING RAISING cx_static_check.
     METHODS contact_semantics         FOR TESTING RAISING cx_static_check.
     METHODS connected_fields          FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
@@ -282,6 +283,29 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `5560.00` act = ls_field-datapoint_max_value ).
     cl_abap_unit_assert=>assert_equals( exp = `AGENCYID`
                                         act = ms_entity-fields[ name = `AGENCYNAME` ]-datapoint_target_field ).
+
+  ENDMETHOD.
+
+
+  METHOD entity_of_derived_type.
+
+    " the hierarchy of a deep action parameter names its abstract entity
+    cl_abap_unit_assert=>assert_equals(
+      exp = `/DMO/FSA_D_OVERWRITETIMEZONEP`
+      act = z2ui5_cl_rap_util=>entity_of_type(
+                absolute_name = `\BDEF=/DMO/FSA_D_OVERWRITETIMEZONEP\ENTITY=/DMO/FSA_D_OVERWRITETIMEZONEP\TYPE=HIERARCHY`
+                relative_name = `` ) ).
+    " a flat parameter is the entity's own type
+    cl_abap_unit_assert=>assert_equals(
+      exp = `ZA_PARAM`
+      act = z2ui5_cl_rap_util=>entity_of_type( absolute_name = `\TYPE=ZA_PARAM`
+                                               relative_name = `ZA_PARAM` ) ).
+    " a type of an action belongs to the acting entity - not taken
+    cl_abap_unit_assert=>assert_equals(
+      exp = `%PARAM`
+      act = z2ui5_cl_rap_util=>entity_of_type(
+                absolute_name = `\BDEF=ZR_TRAVEL\ENTITY=ZR_TRAVEL\ACTION=ACCEPT\TYPE=IMPORTING`
+                relative_name = `%param` ) ).
 
   ENDMETHOD.
 

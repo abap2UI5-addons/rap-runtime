@@ -1211,6 +1211,18 @@ CLASS z2ui5_cl_rap_util DEFINITION
       RETURNING
         VALUE(result) TYPE ty_s_crit_calc.
 
+    "! The CDS entity a type was derived from: the entity of a derived
+    "! type (\BDEF=...\ENTITY=...), e.g. the STRUCTURE FOR HIERARCHY of a
+    "! deep action parameter, else relative_name. A type of an action
+    "! (\ACTION=) is the acting entity's, never the parameter's - then
+    "! relative_name as well (added 2026-12)
+    CLASS-METHODS entity_of_type
+      IMPORTING
+        absolute_name TYPE string
+        relative_name TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! The associations of a CDS entity with their targets and ON
     "! conditions - read from its DDL source (DDDDLSRC), completed from the
     "! entity a projection is defined on and, for a composition, from the
@@ -4722,6 +4734,27 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     ENDDO.
 
     result = concat_lines_of( table = lt_and sep = ` AND ` ).
+
+  ENDMETHOD.
+
+
+  METHOD entity_of_type.
+
+    DATA lv_rest TYPE string.
+    DATA lv_dummy TYPE string.
+
+    result = to_upper( relative_name ).
+    DATA(lv_abs) = to_upper( absolute_name ).
+    IF lv_abs NS `\ENTITY=` OR lv_abs CS `\ACTION=`.
+      RETURN.
+    ENDIF.
+    FIND `\ENTITY=` IN lv_abs MATCH OFFSET DATA(lv_off).
+    lv_rest = substring( val = lv_abs
+                         off = lv_off + 8 ).
+    SPLIT lv_rest AT `\` INTO lv_rest lv_dummy.
+    IF lv_rest IS NOT INITIAL.
+      result = lv_rest.
+    ENDIF.
 
   ENDMETHOD.
 

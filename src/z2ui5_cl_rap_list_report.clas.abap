@@ -163,6 +163,9 @@ CLASS z2ui5_cl_rap_list_report DEFINITION
         "tree (z2ui5_cl_rap_tree); with it the table does not grow, it
         "shows the loaded rows
         row_visible   TYPE string VALUE `ZZROW_VISIBLE`,
+        "added 2026-12: a time stamp in its time zone (or the user's), a
+        "time zone by its IANA code - the prefix and the field's position
+        stamp_prefix  TYPE string VALUE `ZZSTAMP_`,
       END OF cs_row_column.
 
     " a row of the define conditions dialog (added 2026-10, third round)
@@ -694,6 +697,19 @@ CLASS z2ui5_cl_rap_list_report DEFINITION
     "! column cs_row_column-text_prefix and the field's position each
     METHODS apply_text_columns.
 
+    "! the time stamps (and the time zones) of the table as text - a column
+    "! cs_row_column-stamp_prefix and the field's position each (added
+    "! 2026-12)
+    METHODS apply_stamp_columns.
+
+    "! the column of the time stamp text of is_col - empty without one
+    "! (added 2026-12)
+    METHODS get_stamp_column
+      IMPORTING
+        is_col        TYPE z2ui5_cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! the column of the association text of is_col - empty without one
     METHODS get_text_column
       IMPORTING
@@ -1212,6 +1228,7 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                                               it_fields = ms_entity-fields ).
       apply_row_states( ).
       apply_text_columns( ).
+      apply_stamp_columns( ).
       apply_analytics( lv_where ).
     ELSE.
       mv_count = `0`.
@@ -3051,6 +3068,13 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                          is_entity = ms_entity
                          client    = client ).
 
+    "a time stamp in its time zone, a time zone by its IANA code (since
+    "2026-12)
+    ELSEIF get_stamp_column( is_col ) IS NOT INITIAL.
+      lo_cell->tag( `Text`
+          )->a( n = `text`
+                v = |\{{ get_stamp_column( is_col ) }\}| ).
+
     "#WITH_URL -> a link to the URL in another field
     ELSEIF is_col-line_item_type = `WITH_URL` AND is_col-line_item_url IS NOT INITIAL
       AND line_exists( ms_entity-fields[ name = is_col-line_item_url ] ).
@@ -4120,6 +4144,93 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
     IF has_row_column( lv_column ) = abap_true.
       result = lv_column.
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_stamp_column.
+
+    IF is_col-is_timestamp = abap_false AND is_col-is_time_zone = abap_false.
+      RETURN.
+    ENDIF.
+    READ TABLE ms_entity-fields TRANSPORTING NO FIELDS WITH KEY name = is_col-name.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    DATA(lv_column) = |{ cs_row_column-stamp_prefix }{ sy-tabix }|.
+    IF has_row_column( lv_column ) = abap_true.
+      result = lv_column.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD apply_stamp_columns.
+
+    DATA lt_comp TYPE cl_abap_structdescr=>component_table.
+    DATA lt_fields TYPE z2ui5_cl_rap_util=>ty_t_field_info.
+    DATA lt_columns TYPE string_table.
+    DATA lt_zone_names TYPE ty_t_name_value.
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_stamp_text> TYPE any.
+    FIELD-SYMBOLS <lv_stamp> TYPE any.
+
+    IF mr_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    DATA(lt_visible) = get_visible_columns( ).
+    LOOP AT ms_entity-fields INTO DATA(ls_field).
+      DATA(lv_position) = sy-tabix.
+      IF ( ls_field-is_timestamp = abap_false AND ls_field-is_time_zone = abap_false )
+        OR NOT line_exists( lt_visible[ name = ls_field-name ] ).
+        CONTINUE.
+      ENDIF.
+      APPEND ls_field TO lt_fields.
+      APPEND |{ cs_row_column-stamp_prefix }{ lv_position }| TO lt_columns.
+    ENDLOOP.
+    IF lt_fields IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_string) = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ).
+    LOOP AT lt_columns INTO DATA(lv_column).
+      APPEND VALUE #( name = lv_column type = lo_string ) TO lt_comp.
+    ENDLOOP.
+    add_row_columns( lt_comp ).
+
+    ASSIGN mr_data->* TO <lt_rows>.
+    LOOP AT <lt_rows> ASSIGNING FIELD-SYMBOL(<ls_row>).
+      LOOP AT lt_fields INTO ls_field.
+        lv_column = lt_columns[ sy-tabix ].
+        UNASSIGN: <lv_stamp_text>, <lv_stamp>.
+        ASSIGN COMPONENT lv_column OF STRUCTURE <ls_row> TO <lv_stamp_text>.
+        ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_stamp>.
+        IF <lv_stamp_text> IS NOT ASSIGNED OR <lv_stamp> IS NOT ASSIGNED OR <lv_stamp> IS INITIAL.
+          CONTINUE.
+        ENDIF.
+        IF ls_field-is_time_zone = abap_true.
+          "a time zone by its IANA code - read once per zone
+          DATA(lv_zone) = condense( |{ <lv_stamp> }| ).
+          READ TABLE lt_zone_names INTO DATA(ls_zone_name) WITH KEY name = lv_zone.
+          IF sy-subrc <> 0.
+            ls_zone_name = VALUE #( name  = lv_zone
+                                    value = get_iana_time_zone( lv_zone ) ).
+            IF ls_zone_name-value IS INITIAL.
+              ls_zone_name-value = lv_zone.
+            ENDIF.
+            APPEND ls_zone_name TO lt_zone_names.
+          ENDIF.
+          <lv_stamp_text> = ls_zone_name-value.
+        ELSEIF ls_field-time_zone_ref IS NOT INITIAL.
+          <lv_stamp_text> = format_in_time_zone( val       = <lv_stamp>
+                                                 time_zone = get_stamp_zone( is_field = ls_field
+                                                                             record   = <ls_row> ) ).
+        ENDIF.
+        IF <lv_stamp_text> IS INITIAL AND ls_field-is_timestamp = abap_true.
+          <lv_stamp_text> = format_timestamp( <lv_stamp> ).
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
 
   ENDMETHOD.
 

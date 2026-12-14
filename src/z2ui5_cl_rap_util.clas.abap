@@ -378,6 +378,10 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "- and minimumValue, both of a micro chart
         datapoint_forecast_field  TYPE string,
         datapoint_min_value       TYPE string,
+        "added 2026-12: a time stamp - TIMESTAMP, TIMESTAMPL (and their
+        "TZNTSTMPS, TZNTSTMPL) or UTCLONG; shown and edited in the user's
+        "time zone, or in the one of time_zone_ref
+        is_timestamp              TYPE abap_bool,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -2704,6 +2708,16 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         ENDCASE.
         ls_field-length = lo_elem->output_length.
         ls_field-decimals = lo_elem->decimals.
+        "a time stamp (since 2026-12): UTCLONG, or a packed number of a
+        "time stamp type - TIMESTAMPL also by its shape (21 digits, 7 of
+        "them decimals)
+        DATA(lv_stamp_type) = to_upper( lo_elem->get_relative_name( ) ).
+        ls_field-is_timestamp = xsdbool(
+          lo_elem->type_kind = cl_abap_typedescr=>typekind_utclong
+          OR ( lo_elem->type_kind = cl_abap_typedescr=>typekind_packed
+               AND ( lv_stamp_type = `TIMESTAMP` OR lv_stamp_type = `TIMESTAMPL`
+                     OR lv_stamp_type = `TZNTSTMPS` OR lv_stamp_type = `TZNTSTMPL`
+                     OR ( lo_elem->length = 11 AND lo_elem->decimals = 7 ) ) ) ).
         ls_field-is_boolean = detect_boolean( lo_elem ).
 
         DATA(lv_abs) = lo_elem->absolute_name.

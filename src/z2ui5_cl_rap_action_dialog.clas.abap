@@ -144,6 +144,12 @@ CLASS z2ui5_cl_rap_action_dialog IMPLEMENTATION.
 
   METHOD z2ui5_if_app~main.
 
+    "the time stamps changed in their time zone go into the parameter first
+    "(since 2026-12)
+    IF ms_cds IS BOUND AND mt_stamp_input IS NOT INITIAL.
+      apply_stamp_input( CHANGING target = ms_cds->* ).
+    ENDIF.
+
     IF client->check_on_init( ).
       DATA(lo_datadescr) = cl_abap_datadescr=>describe_by_data( ms_cds->* ).
       DATA(lv_entity_name) = lo_datadescr->get_relative_name( ).

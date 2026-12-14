@@ -1251,6 +1251,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
   METHOD z2ui5_if_app~main.
 
+    "the time stamps changed in their time zone go into the record first
+    "(since 2026-12)
+    IF ms_data IS BOUND AND mt_stamp_input IS NOT INITIAL.
+      apply_stamp_input( CHANGING target = ms_data->* ).
+    ENDIF.
+
     IF client->check_on_init( ).
       IF ms_data IS NOT BOUND.
         "why the read failed, where it is known (a query provider's error)
@@ -3452,6 +3458,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     ENDIF.
     IF is_field-is_time_zone = abap_true AND val IS NOT INITIAL.
       result = get_iana_time_zone( |{ val }| ).
+      IF result IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    "a time stamp in the user's time zone - also a UTCLONG (since 2026-12)
+    IF is_field-is_timestamp = abap_true.
+      result = format_timestamp( val ).
       IF result IS NOT INITIAL.
         RETURN.
       ENDIF.

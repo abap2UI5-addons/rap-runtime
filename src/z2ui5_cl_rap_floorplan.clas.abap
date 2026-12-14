@@ -188,6 +188,23 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
     "! row, 3 the association, 4... the row's keys - none for the record of
     "! an object page (show_quick_view; since 2026-12)
     CONSTANTS cv_event_quick_view TYPE string VALUE `QUICK_VIEW`.
+
+    " the input of a time stamp in local time (added 2026-12): name the
+    " field, value what the DateTimePicker shows and the user changes
+    " (yyyyMMddHHmmss), shown what it showed, zone the time zone
+    TYPES:
+      BEGIN OF ty_s_stamp_input,
+        name  TYPE string,
+        value TYPE string,
+        shown TYPE string,
+        zone  TYPE string,
+      END OF ty_s_stamp_input.
+    TYPES ty_t_stamp_input TYPE STANDARD TABLE OF ty_s_stamp_input WITH EMPTY KEY.
+
+    "! the time stamps being edited, each in its time zone - bound to the
+    "! DateTimePicker of render_field_input, written back by
+    "! apply_stamp_input (added 2026-12)
+    DATA mt_stamp_input TYPE ty_t_stamp_input.
     "! the upload dialog of a file field opens (argument the field) or is
     "! cancelled (render_upload_popup)
     CONSTANTS cv_event_upload_open TYPE string VALUE `FILE_UPLOAD_OPEN`.
@@ -1147,6 +1164,44 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! a time stamp (is_timestamp) in time_zone - else in the user's - as
+    "! date and time of the user's format; initial for no time stamp
+    "! (added 2026-12)
+    METHODS format_timestamp
+      IMPORTING
+        val           TYPE data
+        time_zone     TYPE clike OPTIONAL
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! the date and time of a time stamp (packed or UTCLONG) in time_zone
+    "! - else in the user's; date initial for no time stamp (added
+    "! 2026-12)
+    METHODS get_stamp_date_time
+      IMPORTING
+        val       TYPE data
+        time_zone TYPE clike OPTIONAL
+      EXPORTING
+        date      TYPE d
+        time      TYPE t.
+
+    "! the time zone a time stamp field is shown and edited in: the value
+    "! of its @Semantics.timeZoneReference in record, else the user's
+    "! (added 2026-12)
+    METHODS get_stamp_zone
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        record        TYPE data OPTIONAL
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! the time stamps the user changed in mt_stamp_input, converted from
+    "! their time zone into target - call it first on every event of a
+    "! page that edits them (added 2026-12)
+    METHODS apply_stamp_input
+      CHANGING
+        target TYPE data.
+
     "! whether the frontend runs SAPUI5 - only it ships the libraries
     "! sap.suite.ui.microchart is one of (added 2026-12)
     METHODS is_sapui5
@@ -1236,9 +1291,10 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
-    "! a time stamp (TIMESTAMP or TIMESTAMPL) in the time zone
-    "! time_zone, with the zone's name - empty when it is no time stamp or
-    "! the zone is not known (since 2026-12)
+    "! a time stamp (TIMESTAMP, TIMESTAMPL or - since 2026-12, second
+    "! round - UTCLONG) in the time zone time_zone, with the zone's name -
+    "! empty when it is no time stamp or the zone is not known (since
+    "! 2026-12)
     METHODS format_in_time_zone
       IMPORTING
         val           TYPE any
@@ -2662,6 +2718,41 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
                 v = client->_bind( value )
           )->a( n = `editable`
                 b = lv_editable ).
+      RETURN.
+    ENDIF.
+
+    "a time stamp: a DateTimePicker in its time zone - bound to a value in
+    "local time (mt_stamp_input), which apply_stamp_input writes back
+    "(since 2026-12)
+    IF is_field-is_timestamp = abap_true AND lv_editable = abap_true.
+      DATA(lv_stamp_zone) = COND string( WHEN record IS SUPPLIED
+                                         THEN get_stamp_zone( is_field = is_field
+                                                              record   = record )
+                                         ELSE get_stamp_zone( is_field ) ).
+      IF NOT line_exists( mt_stamp_input[ name = is_field-name ] ).
+        APPEND VALUE #( name = is_field-name ) TO mt_stamp_input.
+      ENDIF.
+      DATA(lv_stamp_index) = line_index( mt_stamp_input[ name = is_field-name ] ).
+      ASSIGN mt_stamp_input[ lv_stamp_index ] TO FIELD-SYMBOL(<ls_stamp_input>).
+      get_stamp_date_time( EXPORTING val       = value
+                                     time_zone = lv_stamp_zone
+                           IMPORTING date      = DATA(lv_stamp_date)
+                                     time      = DATA(lv_stamp_time) ).
+      <ls_stamp_input>-zone = lv_stamp_zone.
+      <ls_stamp_input>-value = COND #( WHEN lv_stamp_date IS NOT INITIAL THEN |{ lv_stamp_date }{ lv_stamp_time }| ).
+      <ls_stamp_input>-shown = <ls_stamp_input>-value.
+      io_container->tag( `DateTimePicker`
+          )->a( n = `value`
+                v = client->_bind( val       = <ls_stamp_input>-value
+                                   tab       = mt_stamp_input
+                                   tab_index = lv_stamp_index )
+          )->a( n = `valueFormat`
+                v = `yyyyMMddHHmmss`
+          )->a( n = `required`
+                b = is_field-is_mandatory ).
+      add_value_state( io_container     = io_container
+                       value_state      = value_state
+                       value_state_text = value_state_text ).
       RETURN.
     ENDIF.
 
@@ -4841,6 +4932,111 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD format_timestamp.
+
+    get_stamp_date_time( EXPORTING val       = val
+                                   time_zone = time_zone
+                         IMPORTING date      = DATA(lv_date)
+                                   time      = DATA(lv_time) ).
+    IF lv_date IS NOT INITIAL.
+      result = |{ lv_date DATE = USER }, { lv_time TIME = USER }|.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_stamp_date_time.
+
+    DATA lv_stamp TYPE timestampl.
+    DATA lv_utc TYPE utclong.
+    DATA lv_zone TYPE timezone.
+
+    CLEAR: date, time.
+    lv_zone = COND #( WHEN time_zone IS NOT INITIAL THEN time_zone ELSE sy-zonlo ).
+    TRY.
+        CASE cl_abap_typedescr=>describe_by_data( val )->type_kind.
+          WHEN cl_abap_typedescr=>typekind_utclong.
+            lv_utc = val.
+            IF lv_utc IS INITIAL.
+              RETURN.
+            ENDIF.
+            CONVERT UTCLONG lv_utc TIME ZONE lv_zone INTO DATE date TIME time.
+          WHEN cl_abap_typedescr=>typekind_packed.
+            lv_stamp = val.
+            IF lv_stamp IS INITIAL.
+              RETURN.
+            ENDIF.
+            CONVERT TIME STAMP lv_stamp TIME ZONE lv_zone INTO DATE date TIME time.
+        ENDCASE.
+      CATCH cx_root.
+        CLEAR: date, time.
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD get_stamp_zone.
+
+    FIELD-SYMBOLS <lv_zone> TYPE any.
+
+    IF is_field-time_zone_ref IS NOT INITIAL AND record IS SUPPLIED.
+      UNASSIGN <lv_zone>.
+      ASSIGN COMPONENT is_field-time_zone_ref OF STRUCTURE record TO <lv_zone>.
+      IF <lv_zone> IS ASSIGNED AND <lv_zone> IS NOT INITIAL.
+        result = condense( |{ <lv_zone> }| ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    result = condense( CONV string( sy-zonlo ) ).
+
+  ENDMETHOD.
+
+
+  METHOD apply_stamp_input.
+
+    FIELD-SYMBOLS <lv_target> TYPE any.
+
+    DATA lv_date TYPE d.
+    DATA lv_time TYPE t.
+    DATA lv_zone TYPE timezone.
+    DATA lv_stamp TYPE timestampl.
+    DATA lv_utc TYPE utclong.
+
+    LOOP AT mt_stamp_input ASSIGNING FIELD-SYMBOL(<ls_stamp_input>).
+      IF <ls_stamp_input>-value = <ls_stamp_input>-shown.
+        CONTINUE.
+      ENDIF.
+      UNASSIGN <lv_target>.
+      ASSIGN COMPONENT <ls_stamp_input>-name OF STRUCTURE target TO <lv_target>.
+      IF <lv_target> IS NOT ASSIGNED.
+        CONTINUE.
+      ENDIF.
+      <ls_stamp_input>-shown = <ls_stamp_input>-value.
+      IF <ls_stamp_input>-value IS INITIAL.
+        CLEAR <lv_target>.
+        CONTINUE.
+      ENDIF.
+      IF strlen( <ls_stamp_input>-value ) < 14 OR <ls_stamp_input>-value(14) CN `0123456789`.
+        CONTINUE.
+      ENDIF.
+      lv_date = <ls_stamp_input>-value(8).
+      lv_time = <ls_stamp_input>-value+8(6).
+      lv_zone = <ls_stamp_input>-zone.
+      TRY.
+          IF cl_abap_typedescr=>describe_by_data( <lv_target> )->type_kind = cl_abap_typedescr=>typekind_utclong.
+            CONVERT DATE lv_date TIME lv_time TIME ZONE lv_zone INTO UTCLONG lv_utc.
+            <lv_target> = lv_utc.
+          ELSE.
+            CONVERT DATE lv_date TIME lv_time INTO TIME STAMP lv_stamp TIME ZONE lv_zone.
+            <lv_target> = lv_stamp.
+          ENDIF.
+        CATCH cx_root ##NO_HANDLER.
+      ENDTRY.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
   METHOD is_sapui5.
 
     IF client IS BOUND.
@@ -5562,27 +5758,25 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
 
   METHOD format_in_time_zone.
 
-    DATA lv_stamp TYPE timestampl.
     DATA lv_zone TYPE timezone.
 
     IF time_zone IS INITIAL OR val IS INITIAL.
       RETURN.
     ENDIF.
     lv_zone = time_zone.
-    TRY.
-        "a packed time stamp only - UTCLONG converts from 7.54 on
-        IF cl_abap_typedescr=>describe_by_data( val )->type_kind <> cl_abap_typedescr=>typekind_packed.
-          RETURN.
-        ENDIF.
-        lv_stamp = val.
-        DATA(lv_zone_name) = get_iana_time_zone( lv_zone ).
-        IF lv_zone_name IS INITIAL.
-          lv_zone_name = condense( CONV string( lv_zone ) ).
-        ENDIF.
-        result = |{ lv_stamp TIMESTAMP = USER TIMEZONE = lv_zone } ({ lv_zone_name })|.
-      CATCH cx_root.
-        CLEAR result.
-    ENDTRY.
+    "a packed time stamp or a UTCLONG (since 2026-12)
+    get_stamp_date_time( EXPORTING val       = val
+                                   time_zone = lv_zone
+                         IMPORTING date      = DATA(lv_date)
+                                   time      = DATA(lv_time) ).
+    IF lv_date IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lv_zone_name) = get_iana_time_zone( lv_zone ).
+    IF lv_zone_name IS INITIAL.
+      lv_zone_name = condense( CONV string( lv_zone ) ).
+    ENDIF.
+    result = |{ lv_date DATE = USER }, { lv_time TIME = USER } ({ lv_zone_name })|.
 
   ENDMETHOD.
 

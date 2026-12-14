@@ -1013,6 +1013,22 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
       CHANGING
         param       TYPE data.
 
+    "! the default values of a new record of entity_name into the initial
+    "! fields of row - what the default function of the create answers
+    "! (BDEF create { default function GetDefaultsForCreate; }, static),
+    "! for a create by association (context-parent, -association) that of
+    "! the association on the parent instance (association { create {
+    "! default function GetDefaultsFor plus its name; } }), is_draft its
+    "! draft. get_default_function_name names them: Create, the association
+    "! without its underscore. Nothing changes without one (since 2026-12)
+    METHODS apply_create_defaults
+      IMPORTING
+        entity_name TYPE string
+        context     TYPE ty_s_rap_context OPTIONAL
+        is_draft    TYPE abap_bool DEFAULT abap_false
+      CHANGING
+        row         TYPE data.
+
     "! the most bytes an uploaded file may have by default (5 MB)
     CONSTANTS cv_file_max_size TYPE i VALUE 5242880.
 
@@ -4079,6 +4095,70 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
       IF sy-subrc = 0 AND <lv_target> IS INITIAL.
         TRY.
             <lv_target> = <lv_default>.
+          CATCH cx_root ##NO_HANDLER.
+        ENDTRY.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD apply_create_defaults.
+
+    FIELD-SYMBOLS <lt_parents> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_create_default> TYPE any.
+    FIELD-SYMBOLS <lv_create_target> TYPE any.
+    DATA lr_create_defaults TYPE REF TO data.
+
+    IF eml_available( ) = abap_false.
+      RETURN.
+    ENDIF.
+
+    IF context-parent IS NOT INITIAL AND context-association IS NOT INITIAL.
+      "a create by association: the function of the parent, on its instance
+      DATA(lr_parent) = create_host( entity_name = context-parent
+                                     values      = context-parent_keys ).
+      DATA(lr_parents) = create_entity_table( context-parent ).
+      IF lr_parent IS NOT BOUND OR lr_parents IS NOT BOUND.
+        RETURN.
+      ENDIF.
+      ASSIGN lr_parents->* TO <lt_parents>.
+      ASSIGN lr_parent->* TO FIELD-SYMBOL(<ls_parent>).
+      APPEND INITIAL LINE TO <lt_parents> ASSIGNING FIELD-SYMBOL(<ls_parent_line>).
+      MOVE-CORRESPONDING <ls_parent> TO <ls_parent_line>.
+      DATA(lv_cba) = replace( val  = context-association
+                              sub  = `_`
+                              with = `` ).
+      lr_create_defaults = z2ui5_cl_rap_eml=>read_action_defaults(
+                             entity_name = context-parent
+                             function    = get_default_function_name( lv_cba )
+                             rows        = lr_parents
+                             context     = VALUE #( bdef      = context-bdef
+                                                    root_keys = context-root_keys )
+                             is_draft    = is_draft ).
+    ELSEIF get_capabilities( entity_name = entity_name
+                             context     = context )-is_rap_bo = abap_true.
+      lr_create_defaults = z2ui5_cl_rap_eml=>read_action_defaults(
+                             entity_name = entity_name
+                             function    = get_default_function_name( `Create` )
+                             context     = context
+                             is_static   = abap_true ).
+    ENDIF.
+    IF lr_create_defaults IS NOT BOUND.
+      RETURN.
+    ENDIF.
+
+    ASSIGN lr_create_defaults->* TO FIELD-SYMBOL(<ls_create_defaults>).
+    DATA(lo_defaults) = CAST cl_abap_structdescr( cl_abap_typedescr=>describe_by_data( <ls_create_defaults> ) ).
+    LOOP AT lo_defaults->components INTO DATA(ls_default_comp).
+      ASSIGN COMPONENT ls_default_comp-name OF STRUCTURE <ls_create_defaults> TO <lv_create_default>.
+      IF sy-subrc <> 0 OR <lv_create_default> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      ASSIGN COMPONENT ls_default_comp-name OF STRUCTURE row TO <lv_create_target>.
+      IF sy-subrc = 0 AND <lv_create_target> IS INITIAL.
+        TRY.
+            <lv_create_target> = <lv_create_default>.
           CATCH cx_root ##NO_HANDLER.
         ENDTRY.
       ENDIF.

@@ -1060,6 +1060,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       ms_caps = get_entity_capabilities( entity_name = mv_entity_name
                                          context     = ms_context ).
 
+      "a new record: what the default function of the create answers
+      "(since 2026-12)
+      IF mv_is_create = abap_true AND ms_caps-is_rap_bo = abap_true.
+        apply_create_defaults( EXPORTING entity_name = mv_entity_name
+                                         context     = ms_context
+                                         is_draft    = ms_context-in_draft
+                               CHANGING  row         = ms_data->* ).
+      ENDIF.
+
       "a record handed over without its files (a list does not carry them)
       "is read again with them (since 2026-10, third round)
       IF mt_keys IS NOT INITIAL
@@ -4895,6 +4904,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
     ASSIGN lr_new->* TO FIELD-SYMBOL(<ls_new>).
+    "what the default function of the create by association answers
+    "(since 2026-12)
+    DATA(ls_add_context) = get_child_context( ls_child-association ).
+    IF ls_add_context-parent IS NOT INITIAL.
+      apply_create_defaults( EXPORTING entity_name = ls_child-entity-name
+                                       context     = ls_add_context
+                                       is_draft    = mv_draft
+                             CHANGING  row         = <ls_new> ).
+    ENDIF.
 
     "without draft: a new row, created on Save
     IF mv_draft = abap_false.

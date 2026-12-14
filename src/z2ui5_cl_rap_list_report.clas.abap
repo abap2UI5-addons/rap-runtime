@@ -2964,6 +2964,11 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                                    ELSE |\{{ ls_group_field-name }\}| ) ).
       ENDLOOP.
 
+    "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
+    ELSEIF is_col-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( is_col ) = abap_true.
+      render_data_point_cell( io_cells = lo_cell
+                              is_field = is_col ).
+
     "#WITH_URL -> a link to the URL in another field
     ELSEIF is_col-line_item_type = `WITH_URL` AND is_col-line_item_url IS NOT INITIAL
       AND line_exists( ms_entity-fields[ name = is_col-line_item_url ] ).

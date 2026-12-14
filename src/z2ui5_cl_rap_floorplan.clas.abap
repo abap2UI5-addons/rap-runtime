@@ -1017,6 +1017,33 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         it_fields TYPE z2ui5_cl_rap_util=>ty_t_field_info
         source    TYPE data.
 
+    "! whether a @UI.dataPoint shows as an indicator - #RATING or
+    "! #PROGRESS (added 2026-12)
+    METHODS is_visual_data_point
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! a table cell of a @UI.dataPoint with a visualization - a
+    "! RatingIndicator or a ProgressIndicator bound to the row (added
+    "! 2026-12)
+    METHODS render_data_point_cell
+      IMPORTING
+        io_cells TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_field TYPE z2ui5_cl_rap_util=>ty_s_field_info.
+
+    "! a @UI.dataPoint with a visualization of one record: the value
+    "! against its target - row is the record of a targetValueElement
+    "! (added 2026-12)
+    METHODS render_data_point_value
+      IMPORTING
+        io_parent TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_field  TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        value     TYPE any
+        row       TYPE any OPTIONAL
+        state     TYPE string OPTIONAL.
+
     "! a table cell of a file (@Semantics.largeObject): a link that
     "! downloads it - the table does not hold the file, the click reads
     "! the row by key_fields (download_row_file; since 2026-12)
@@ -4244,6 +4271,104 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
                               t_arg = VALUE #( ( z2ui5_cl_rap_util=>to_data_uri( content   = lv_content
                                                                                  mime_type = lv_mime ) )
                                                ( lv_name ) ) ).
+
+  ENDMETHOD.
+
+
+  METHOD is_visual_data_point.
+    result = xsdbool( is_field-datapoint_visualization = `RATING` OR is_field-datapoint_visualization = `PROGRESS` ).
+  ENDMETHOD.
+
+
+  METHOD render_data_point_cell.
+
+    DATA(lv_target) = COND string( WHEN is_field-datapoint_target_field IS NOT INITIAL
+                                   THEN `${` && is_field-datapoint_target_field && `}`
+                                   WHEN is_field-datapoint_target_value IS NOT INITIAL
+                                   THEN is_field-datapoint_target_value ).
+    CASE is_field-datapoint_visualization.
+      WHEN `RATING`.
+        io_cells->tag( `RatingIndicator`
+            )->a( n = `value`
+                  v = |\{{ is_field-name }\}|
+            )->a( n = `maxValue`
+                  v = COND string( WHEN is_field-datapoint_target_field IS NOT INITIAL
+                                   THEN |\{{ is_field-datapoint_target_field }\}|
+                                   WHEN is_field-datapoint_target_value IS NOT INITIAL
+                                   THEN is_field-datapoint_target_value
+                                   ELSE `5` )
+            )->a( n = `displayOnly`
+                  v = `true`
+            )->a( n = `iconSize`
+                  v = `1rem` ).
+      WHEN `PROGRESS`.
+        IF lv_target IS INITIAL.
+          lv_target = `100`.
+        ENDIF.
+        DATA(lo_progress) = io_cells->tag( `ProgressIndicator`
+            )->a( n = `percentValue`
+                  v = |\{= { lv_target } > 0 ? Math.min( 100, Math.max( 0, $\{{ is_field-name }\} * 100 / { lv_target } ) ) : 0 \}|
+            )->a( n = `displayValue`
+                  v = |\{{ is_field-name }\}|
+            )->a( n = `showValue`
+                  v = `true` ).
+        IF is_field-datapoint_crit_field IS NOT INITIAL.
+          lo_progress->a( n = `state`
+                          v = criticality_expression( is_field-datapoint_crit_field ) ).
+        ENDIF.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD render_data_point_value.
+
+    FIELD-SYMBOLS <lv_target> TYPE any.
+
+    DATA lv_value TYPE decfloat34.
+    DATA lv_max TYPE decfloat34.
+    TRY.
+        lv_value = value.
+        lv_max = COND #( WHEN is_field-datapoint_target_value IS NOT INITIAL
+                         THEN is_field-datapoint_target_value
+                         WHEN is_field-datapoint_visualization = `RATING` THEN 5
+                         ELSE 100 ).
+        IF is_field-datapoint_target_field IS NOT INITIAL AND row IS SUPPLIED.
+          ASSIGN COMPONENT is_field-datapoint_target_field OF STRUCTURE row TO <lv_target>.
+          IF sy-subrc = 0.
+            lv_max = <lv_target>.
+          ENDIF.
+        ENDIF.
+      CATCH cx_sy_conversion_error.
+        RETURN.
+    ENDTRY.
+
+    CASE is_field-datapoint_visualization.
+      WHEN `RATING`.
+        io_parent->tag( `RatingIndicator`
+            )->a( n = `value`
+                  v = |{ lv_value }|
+            )->a( n = `maxValue`
+                  v = |{ round( val = lv_max dec = 0 ) }|
+            )->a( n = `displayOnly`
+                  v = `true` ).
+      WHEN `PROGRESS`.
+        DATA(lv_percent) = COND decfloat34( WHEN lv_max > 0 THEN lv_value * 100 / lv_max ).
+        IF lv_percent > 100.
+          lv_percent = 100.
+        ELSEIF lv_percent < 0.
+          lv_percent = 0.
+        ENDIF.
+        io_parent->tag( `ProgressIndicator`
+            )->a( n = `percentValue`
+                  v = |{ round( val = lv_percent dec = 0 ) }|
+            )->a( n = `displayValue`
+                  v = |{ lv_value } / { lv_max }|
+            )->a( n = `showValue`
+                  v = `true`
+            )->a( n = `state`
+                  v = COND string( WHEN state IS NOT INITIAL THEN state ELSE `None` ) ).
+    ENDCASE.
 
   ENDMETHOD.
 

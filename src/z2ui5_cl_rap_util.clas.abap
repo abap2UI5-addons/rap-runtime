@@ -318,6 +318,13 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "object page, like entry_type) and of the column (@UI.lineItem)
         entry_action              TYPE string,
         line_item_action          TYPE string,
+        "added 2026-12: @UI.dataPoint.visualization (RATING, PROGRESS, ...),
+        "its targetValue - a number - or targetValueElement - a field
+        "(upper case) - and its title
+        datapoint_visualization   TYPE string,
+        datapoint_target_value    TYPE string,
+        datapoint_target_field    TYPE string,
+        datapoint_title           TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -2900,6 +2907,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-datapoint_qualifier = strip_quotes( lv_val ).
         WHEN `UI.DATAPOINT.CRITICALITY`.
           cs_field-datapoint_crit_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.VISUALIZATION`.
+          cs_field-datapoint_visualization = to_upper( replace( val = strip_quotes( lv_val ) sub = `#` with = `` ) ).
+        WHEN `UI.DATAPOINT.TARGETVALUE`.
+          cs_field-datapoint_target_value = condense( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.TARGETVALUEELEMENT`.
+          cs_field-datapoint_target_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.TITLE`.
+          cs_field-datapoint_title = strip_quotes( lv_val ).
         WHEN `SEMANTICS.USER.CREATEDBY`.
           IF is_true( lv_val ).
             cs_field-admin_field = `CREATED_BY`.
@@ -3173,6 +3188,22 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       DATA(lv_dp_crit) = strip_quotes( get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `CRITICALITY` ) ).
       IF lv_dp_crit IS NOT INITIAL.
         cs_field-datapoint_crit_field = to_upper( lv_dp_crit ).
+      ENDIF.
+      DATA(lv_dp_visual) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `VISUALIZATION` ).
+      IF lv_dp_visual IS NOT INITIAL.
+        cs_field-datapoint_visualization = to_upper( replace( val = strip_quotes( lv_dp_visual ) sub = `#` with = `` ) ).
+      ENDIF.
+      DATA(lv_dp_target) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `TARGETVALUE` ).
+      IF lv_dp_target IS NOT INITIAL.
+        cs_field-datapoint_target_value = condense( strip_quotes( lv_dp_target ) ).
+      ENDIF.
+      DATA(lv_dp_target_field) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `TARGETVALUEELEMENT` ).
+      IF lv_dp_target_field IS NOT INITIAL.
+        cs_field-datapoint_target_field = to_upper( strip_quotes( lv_dp_target_field ) ).
+      ENDIF.
+      DATA(lv_dp_title) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `TITLE` ).
+      IF lv_dp_title IS NOT INITIAL.
+        cs_field-datapoint_title = strip_quotes( lv_dp_title ).
       ENDIF.
     ENDIF.
 

@@ -28,6 +28,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS field_groups_all_entries  FOR TESTING RAISING cx_static_check.
     METHODS facets_on_element         FOR TESTING RAISING cx_static_check.
     METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
+    METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
     METHODS value_help_bindings       FOR TESTING RAISING cx_static_check.
     METHODS chart_entries             FOR TESTING RAISING cx_static_check.
@@ -214,6 +215,25 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `Travel`      act = ms_entity-facets[ 2 ]-parent_id ).
     cl_abap_unit_assert=>assert_equals( exp = `General`     act = ms_entity-facets[ 2 ]-target_qualifier ).
     cl_abap_unit_assert=>assert_equals( exp = `_BOOKING`    act = ms_entity-facets[ 3 ]-target_element ).
+
+  ENDMETHOD.
+
+
+  METHOD data_point_visualization.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID` key = `UI.DATAPOINT.QUALIFIER`          value = `'Stars'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.VISUALIZATION`      value = `#RATING` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.TARGETVALUE`        value = `4` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.TITLE`              value = `'Rating'` )
+      ( element = `AGENCYNAME` key = `UI.DATAPOINT.TARGETVALUEELEMENT` value = `'AgencyId'` ) ) ).
+
+    DATA(ls_field) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `RATING` act = ls_field-datapoint_visualization ).
+    cl_abap_unit_assert=>assert_equals( exp = `4`      act = ls_field-datapoint_target_value ).
+    cl_abap_unit_assert=>assert_equals( exp = `Rating` act = ls_field-datapoint_title ).
+    cl_abap_unit_assert=>assert_equals( exp = `AGENCYID`
+                                        act = ms_entity-fields[ name = `AGENCYNAME` ]-datapoint_target_field ).
 
   ENDMETHOD.
 

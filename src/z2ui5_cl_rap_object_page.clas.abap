@@ -3659,7 +3659,21 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
               v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
     lo_point->tag( `Label`
         )->a( n = `text`
-              t = COND #( WHEN label IS NOT INITIAL THEN label ELSE is_field-label ) ).
+              t = COND #( WHEN label IS NOT INITIAL THEN label
+                          WHEN is_field-datapoint_title IS NOT INITIAL THEN is_field-datapoint_title
+                          ELSE is_field-label ) ).
+    "a rating or a progress: the value against its target
+    IF is_visual_data_point( is_field ) = abap_true AND ms_data IS BOUND.
+      ASSIGN COMPONENT is_field-name OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_point>).
+      IF sy-subrc = 0.
+        render_data_point_value( io_parent = lo_point
+                                 is_field  = is_field
+                                 value     = <lv_point>
+                                 row       = ms_data->*
+                                 state     = lv_state ).
+        RETURN.
+      ENDIF.
+    ENDIF.
     DATA(lo_status) = lo_point->tag( `ObjectStatus`
         )->a( n = `text`
               t = get_display_text( is_field )
@@ -4341,16 +4355,29 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           lv_value_state_text = ls_message-text.
         ENDIF.
 
-        "a key is set once - on create, never on change (get_field_for_edit)
-        render_field_input( io_container     = lo_form
-                            is_field         = ls_field
-                            client           = client
-                            value            = <field>
-                            editable         = abap_true
-                            vh_event         = cs_event-value_help
-                            value_state      = lv_value_state
-                            value_state_text = lv_value_state_text
-                            record           = ms_data->* ).
+        "an #AS_DATAPOINT entry of a rating: the stars to click (since
+        "2026-12)
+        IF ls_field-entry_type = `AS_DATAPOINT` AND ls_field-datapoint_visualization = `RATING`
+          AND ls_field-is_readonly = abap_false.
+          lo_form->tag( `RatingIndicator`
+              )->a( n = `value`
+                    v = client->_bind( <field> )
+              )->a( n = `maxValue`
+                    v = COND string( WHEN ls_field-datapoint_target_value CO `0123456789` AND ls_field-datapoint_target_value IS NOT INITIAL
+                                     THEN ls_field-datapoint_target_value
+                                     ELSE `5` ) ).
+        ELSE.
+          "a key is set once - on create, never on change (get_field_for_edit)
+          render_field_input( io_container     = lo_form
+                              is_field         = ls_field
+                              client           = client
+                              value            = <field>
+                              editable         = abap_true
+                              vh_event         = cs_event-value_help
+                              value_state      = lv_value_state
+                              value_state_text = lv_value_state_text
+                              record           = ms_data->* ).
+        ENDIF.
 
         "side effects: a change goes into the draft at once - on change,
         "not per keystroke, so one roundtrip per value (since 2026-10,
@@ -4378,6 +4405,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                              value        = <field>
                              record       = ms_data->*
                              editable     = abap_false ).
+
+        "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
+        ELSEIF ls_field-entry_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
+          render_data_point_value( io_parent = lo_form
+                                   is_field  = ls_field
+                                   value     = <field>
+                                   row       = ms_data->*
+                                   state     = COND #( WHEN ls_field-datapoint_crit_field IS NOT INITIAL
+                                                       THEN get_criticality_state( get_crit_value( ls_field-datapoint_crit_field ) ) ) ).
 
         "#WITH_ACTION -> a link that runs the action (since 2026-12)
         ELSEIF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
@@ -4674,6 +4710,10 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                           entity_name = ls_child-entity-name
                           key_fields  = ls_child-entity-keys
                           client      = client ).
+      "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
+        render_data_point_cell( io_cells = lo_child_cell
+                                is_field = ls_field ).
       ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL OR ls_field-line_item_crit_field IS NOT INITIAL.
         DATA(lv_child_crit) = COND string( WHEN ls_field-line_item_crit_field IS NOT INITIAL
                                            THEN ls_field-line_item_crit_field

@@ -156,6 +156,12 @@ CLASS z2ui5_cl_rap_util DEFINITION
         tolerance_low         TYPE string,
         tolerance_high        TYPE string,
         deviation_high        TYPE string,
+        "added 2026-12: the *ValueElement forms - a field (upper case) that
+        "holds the threshold per record
+        deviation_low_field   TYPE string,
+        tolerance_low_field   TYPE string,
+        tolerance_high_field  TYPE string,
+        deviation_high_field  TYPE string,
       END OF ty_s_crit_calc.
 
     TYPES:
@@ -368,6 +374,10 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "entry_type)
         connected_fields          TYPE ty_t_connected_field,
         entry_value_qualifier     TYPE string,
+        "added 2026-12: @UI.dataPoint.forecastValue - a field (upper case)
+        "- and minimumValue, both of a micro chart
+        datapoint_forecast_field  TYPE string,
+        datapoint_min_value       TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -591,6 +601,8 @@ CLASS z2ui5_cl_rap_util DEFINITION
         chart_type TYPE string,
         dimensions TYPE string_table,
         measures   TYPE string_table,
+        "added 2026-12: its description - a micro chart's subtitle
+        description TYPE string,
       END OF ty_s_chart.
 
     TYPES ty_t_chart TYPE STANDARD TABLE OF ty_s_chart WITH DEFAULT KEY.
@@ -1183,6 +1195,16 @@ CLASS z2ui5_cl_rap_util DEFINITION
       RETURNING
         VALUE(result) TYPE i.
 
+    "! A criticality calculation with the thresholds its *ValueElement
+    "! fields hold in row (a record of the field's entity) - the form
+    "! criticality_by_calculation reads (added 2026-12)
+    CLASS-METHODS resolve_crit_calc
+      IMPORTING
+        is_calc       TYPE ty_s_crit_calc
+        row           TYPE any
+      RETURNING
+        VALUE(result) TYPE ty_s_crit_calc.
+
     "! The associations of a CDS entity with their targets and ON
     "! conditions - read from its DDL source (DDDDLSRC), completed from the
     "! entity a projection is defined on and, for a composition, from the
@@ -1748,7 +1770,8 @@ CLASS z2ui5_cl_rap_util DEFINITION
 
     "! the binding that maps a criticality field (0-3, 5) to what kind
     "! needs: STATE a sap.ui.core.ValueState (5 Information), ICON the icon
-    "! of the criticality, HIGHLIGHT a row's highlight (a MessageType) - a
+    "! of the criticality, HIGHLIGHT a row's highlight (a MessageType),
+    "! COLOR a sap.m.ValueColor of a micro chart (added 2026-12) - a
     "! criticality given as a number is the literal itself
     CLASS-METHODS criticality_binding
       IMPORTING
@@ -2944,6 +2967,18 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-crit_calc-tolerance_high = strip_quotes( lv_val ).
         WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.DEVIATIONRANGEHIGHVALUE`.
           cs_field-crit_calc-deviation_high = strip_quotes( lv_val ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.DEVIATIONRANGELOWVALUEELEMENT`.
+          cs_field-crit_calc-deviation_low_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGELOWVALUEELEMENT`.
+          cs_field-crit_calc-tolerance_low_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGEHIGHVALUEELEMENT`.
+          cs_field-crit_calc-tolerance_high_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.CRITICALITYCALCULATION.DEVIATIONRANGEHIGHVALUEELEMENT`.
+          cs_field-crit_calc-deviation_high_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.FORECASTVALUE`.
+          cs_field-datapoint_forecast_field = to_upper( strip_quotes( lv_val ) ).
+        WHEN `UI.DATAPOINT.MINIMUMVALUE`.
+          cs_field-datapoint_min_value = condense( strip_quotes( lv_val ) ).
         WHEN `CONSUMPTION.FILTER.DEFAULTVALUE`.
           cs_field-filter_default = strip_quotes( lv_val ).
         WHEN `UI.DATAPOINT.QUALIFIER`.
@@ -3314,6 +3349,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       DATA(lv_dp_max) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `MAXIMUMVALUE` ).
       IF lv_dp_max IS NOT INITIAL.
         cs_field-datapoint_max_value = condense( strip_quotes( lv_dp_max ) ).
+      ENDIF.
+      DATA(lv_dp_min) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `MINIMUMVALUE` ).
+      IF lv_dp_min IS NOT INITIAL.
+        cs_field-datapoint_min_value = condense( strip_quotes( lv_dp_min ) ).
+      ENDIF.
+      DATA(lv_dp_forecast) = get_entry_value( it_entries = lt_entries idx = lt_entries[ 1 ]-idx prop = `FORECASTVALUE` ).
+      IF lv_dp_forecast IS NOT INITIAL.
+        cs_field-datapoint_forecast_field = to_upper( strip_quotes( lv_dp_forecast ) ).
       ENDIF.
     ENDIF.
 
@@ -3759,7 +3802,8 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       DATA(ls_chart) = VALUE ty_s_chart(
         qualifier  = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `QUALIFIER` ) )
         title      = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TITLE` ) )
-        chart_type = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `CHARTTYPE` ) ) ).
+        chart_type = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `CHARTTYPE` ) )
+        description = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `DESCRIPTION` ) ) ).
       "DIMENSIONS$1$ / MEASURES$1$ - or the non-array DIMENSIONS / MEASURES
       LOOP AT lt_entries INTO DATA(ls_part) WHERE idx = lv_idx.
         IF ls_part-prop CP `DIMENSIONS*`.
@@ -4625,6 +4669,41 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     ENDDO.
 
     result = concat_lines_of( table = lt_and sep = ` AND ` ).
+
+  ENDMETHOD.
+
+
+  METHOD resolve_crit_calc.
+
+    FIELD-SYMBOLS <lv_threshold> TYPE any.
+
+    result = is_calc.
+    DO 4 TIMES.
+      DATA(lv_field) = SWITCH string( sy-index
+                                      WHEN 1 THEN is_calc-deviation_low_field
+                                      WHEN 2 THEN is_calc-tolerance_low_field
+                                      WHEN 3 THEN is_calc-tolerance_high_field
+                                      ELSE is_calc-deviation_high_field ).
+      IF lv_field IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      UNASSIGN <lv_threshold>.
+      ASSIGN COMPONENT lv_field OF STRUCTURE row TO <lv_threshold>.
+      IF <lv_threshold> IS NOT ASSIGNED.
+        CONTINUE.
+      ENDIF.
+      DATA(lv_value) = condense( |{ <lv_threshold> }| ).
+      CASE sy-index.
+        WHEN 1.
+          result-deviation_low = lv_value.
+        WHEN 2.
+          result-tolerance_low = lv_value.
+        WHEN 3.
+          result-tolerance_high = lv_value.
+        WHEN OTHERS.
+          result-deviation_high = lv_value.
+      ENDCASE.
+    ENDDO.
 
   ENDMETHOD.
 
@@ -7103,6 +7182,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         WHEN `3` OR `POSITIVE`    THEN `3`
         WHEN `5` OR `INFORMATION` THEN `5`
         ELSE `0` ).
+      IF kind = `COLOR`.
+        result = SWITCH #( lv_level
+          WHEN `1` THEN `Error`
+          WHEN `2` THEN `Critical`
+          WHEN `3` THEN `Good`
+          ELSE `Neutral` ).
+        RETURN.
+      ENDIF.
       IF kind = `ICON`.
         result = SWITCH #( lv_level
           WHEN `1` THEN `sap-icon://error`
@@ -7129,6 +7216,12 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
                lv_path && ` === 1 ? 'sap-icon://error' : (` &&
                lv_path && ` === 2 ? 'sap-icon://alert' : (` &&
                lv_path && ` === 5 ? 'sap-icon://message-information' : ''))) }`.
+      RETURN.
+    ENDIF.
+    IF kind = `COLOR`.
+      result = `{= ` && lv_path && ` === 3 ? 'Good' : (` &&
+               lv_path && ` === 1 ? 'Error' : (` &&
+               lv_path && ` === 2 ? 'Critical' : 'Neutral')) }`.
       RETURN.
     ENDIF.
     result = `{= ` && lv_path && ` === 3 ? 'Success' : (` &&

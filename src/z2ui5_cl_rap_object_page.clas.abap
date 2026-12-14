@@ -885,8 +885,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         is_section TYPE ty_s_section
         client     TYPE REF TO z2ui5_if_client.
 
-    "! a #CHART_REFERENCE - sap.m, no micro chart: without association the
-    "! record's measures, each a progress against its data point's target or
+    "! a #CHART_REFERENCE - on SAPUI5 the micro chart of Fiori elements
+    "! (render_micro_chart), else sap.m: without association the record's
+    "! measures, each a progress against its data point's target or
     "! maximum; with one a bar per row of its target - the first dimension
     "! and the first measure (added 2026-12)
     METHODS render_chart_reference
@@ -4079,6 +4080,24 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           )->a( n = `level`
                 v = `H5` ).
     ENDIF.
+    IF ls_chart-description IS NOT INITIAL.
+      lo_chart->tag( `Text`
+          )->a( n = `text`
+                t = ls_chart-description
+          )->a( n = `class`
+                v = `sapUiTinyMarginBottom` ).
+    ENDIF.
+
+    "SAPUI5: the micro chart of Fiori elements (since 2026-12)
+    IF is_sapui5( client ) = abap_true
+      AND render_micro_chart( io_parent = lo_chart
+                              is_chart  = ls_chart
+                              is_entity = ls_chart_entity
+                              record    = COND #( WHEN lr_rows IS NOT BOUND THEN ms_data )
+                              rows      = lr_rows
+                              size      = COND #( WHEN in_header = abap_true THEN `M` ELSE `L` ) ) = abap_true.
+      RETURN.
+    ENDIF.
 
     "the record's measures, each against its target
     IF lr_rows IS NOT BOUND.
@@ -5348,7 +5367,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       ELSEIF ls_field-line_item_type = `AS_CHART`.
         render_chart_cell( io_cells  = lo_child_cell
                            is_field  = ls_field
-                           is_entity = ls_child-entity ).
+                           is_entity = ls_child-entity
+                           client    = client ).
       ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL OR ls_field-line_item_crit_field IS NOT INITIAL.
         DATA(lv_child_crit) = COND string( WHEN ls_field-line_item_crit_field IS NOT INITIAL
                                            THEN ls_field-line_item_crit_field

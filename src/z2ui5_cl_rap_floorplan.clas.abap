@@ -1114,14 +1114,16 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
       RETURNING
         VALUE(result) TYPE ty_t_name_value.
 
-    "! a table cell of an #AS_CHART column: the first measure of the
-    "! chart its valueQualifier names, as a progress against the target or
-    "! maximum of its data point - sap.m, no micro chart (added 2026-12)
+    "! a table cell of an #AS_CHART column: on SAPUI5 (client) the micro
+    "! chart of the chart its valueQualifier names, bound to the row
+    "! (render_micro_chart), else its first measure as a progress against
+    "! the target or maximum of its data point (added 2026-12)
     METHODS render_chart_cell
       IMPORTING
         io_cells  TYPE REF TO z2ui5_cl_ui5_view_builder
         is_field  TYPE z2ui5_cl_rap_util=>ty_s_field_info
-        is_entity TYPE z2ui5_cl_rap_util=>ty_s_entity_info.
+        is_entity TYPE z2ui5_cl_rap_util=>ty_s_entity_info
+        client    TYPE REF TO z2ui5_if_client OPTIONAL.
 
     "! a @UI.dataPoint with a visualization of one record: the value
     "! against its target - row is the record of a targetValueElement
@@ -1133,6 +1135,33 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         value     TYPE any
         row       TYPE any OPTIONAL
         state     TYPE string OPTIONAL.
+
+    "! whether the frontend runs SAPUI5 - only it ships the libraries
+    "! sap.suite.ui.microchart is one of (added 2026-12)
+    METHODS is_sapui5
+      IMPORTING
+        client        TYPE REF TO z2ui5_if_client
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! a @UI.chart as the micro chart of sap.suite.ui.microchart Fiori
+    "! elements draws for it (SAPUI5 only, is_sapui5): #BULLET, #DONUT
+    "! (radial) and #PIE (harvey ball) of one record - record, or with
+    "! is_binding the row of a table cell; #AREA, #LINE, #COLUMN, #BAR
+    "! (comparison) and #BAR_STACKED of rows. abap_false when the chart
+    "! has no micro chart in that place, so the caller draws it with
+    "! sap.m (added 2026-12)
+    METHODS render_micro_chart
+      IMPORTING
+        io_parent     TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_chart      TYPE z2ui5_cl_rap_util=>ty_s_chart
+        is_entity     TYPE z2ui5_cl_rap_util=>ty_s_entity_info
+        record        TYPE REF TO data OPTIONAL
+        rows          TYPE REF TO data OPTIONAL
+        is_binding    TYPE abap_bool OPTIONAL
+        size          TYPE string DEFAULT `M`
+      RETURNING
+        VALUE(result) TYPE abap_bool.
 
     "! a table cell of a file (@Semantics.largeObject): a link that
     "! downloads it - the table does not hold the file, the click reads
@@ -1425,6 +1454,48 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         VALUE(result) TYPE string.
 
   PRIVATE SECTION.
+
+    "! a number of row for a micro chart: field's value, or with
+    "! is_binding the expression binding of the row's field; initial for
+    "! no field and for a value that is no number (added 2026-12)
+    METHODS get_chart_number
+      IMPORTING
+        field         TYPE string
+        row           TYPE any
+        is_binding    TYPE abap_bool OPTIONAL
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! the sap.m.ValueColor of a data point's value in row - by its
+    "! criticality or its criticality calculation; with is_binding the
+    "! expression binding of the row's criticality (added 2026-12)
+    METHODS get_chart_color
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        row           TYPE any
+        is_binding    TYPE abap_bool OPTIONAL
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! one series of an AreaMicroChart - an AreaMicroChartItem in
+    "! io_parent (its aggregation) with a point per row: the row's index
+    "! and the value of field (added 2026-12)
+    METHODS render_area_item
+      IMPORTING
+        io_parent TYPE REF TO z2ui5_cl_ui5_view_builder
+        field     TYPE string
+        color     TYPE string
+        rows      TYPE REF TO data.
+
+    "! the text of a micro chart's dimension in row - its index without
+    "! one (added 2026-12)
+    METHODS get_chart_dimension
+      IMPORTING
+        dimension     TYPE string
+        row           TYPE any
+        index         TYPE i
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! why an update or delete of row (original: as the user saw it) is
     "! refused - the record's permissions, a changed read-only field, a
@@ -4696,7 +4767,15 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
 
     DATA ls_measure TYPE z2ui5_cl_rap_util=>ty_s_field_info.
     READ TABLE is_entity-charts INTO DATA(ls_chart) WITH KEY qualifier = is_field-line_item_value_qualifier.
-    IF sy-subrc = 0 AND ls_chart-measures IS NOT INITIAL.
+    IF sy-subrc = 0 AND is_sapui5( client ) = abap_true
+      AND render_micro_chart( io_parent  = io_cells
+                              is_chart   = ls_chart
+                              is_entity  = is_entity
+                              is_binding = abap_true
+                              size       = `S` ) = abap_true.
+      RETURN.
+    ENDIF.
+    IF ls_chart-measures IS NOT INITIAL.
       READ TABLE is_entity-fields INTO ls_measure WITH KEY name = ls_chart-measures[ 1 ].
       IF sy-subrc = 0 AND ( ls_measure-datapoint_target_value IS NOT INITIAL
                             OR ls_measure-datapoint_target_field IS NOT INITIAL
@@ -4714,6 +4793,528 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
     io_cells->tag( `Text`
         )->a( n = `text`
               v = |\{{ COND #( WHEN ls_measure-name IS NOT INITIAL THEN ls_measure-name ELSE is_field-name ) }\}| ).
+
+  ENDMETHOD.
+
+
+  METHOD is_sapui5.
+
+    IF client IS BOUND.
+      result = xsdbool( client->get( )-s_ui5-gav CS `com.sap.ui5` ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD render_micro_chart.
+
+    FIELD-SYMBOLS <ls_record> TYPE any.
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <ls_row> TYPE any.
+
+    DATA ls_measure TYPE z2ui5_cl_rap_util=>ty_s_field_info.
+    DATA ls_line_measure TYPE z2ui5_cl_rap_util=>ty_s_field_info.
+    DATA lv_dummy TYPE string.
+    DATA lv_target TYPE string.
+    DATA lv_threshold TYPE string.
+    DATA lv_first_dim TYPE string.
+    DATA lv_last_dim TYPE string.
+    DATA lv_first_value TYPE string.
+    DATA lv_last_value TYPE string.
+    DATA lv_index TYPE i.
+    DATA lo_chart TYPE REF TO z2ui5_cl_ui5_view_builder.
+    DATA lo_list TYPE REF TO z2ui5_cl_ui5_view_builder.
+
+    IF is_chart-measures IS INITIAL.
+      RETURN.
+    ENDIF.
+    READ TABLE is_entity-fields INTO ls_measure WITH KEY name = is_chart-measures[ 1 ].
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    DATA(lv_dimension) = COND string( WHEN is_chart-dimensions IS NOT INITIAL THEN is_chart-dimensions[ 1 ] ).
+    DATA(lv_type) = to_upper( replace( val = is_chart-chart_type sub = `#` with = `` ) ).
+
+    CASE lv_type.
+      WHEN `BULLET` OR `DONUT` OR `PIE`.
+        "one record: the record, or the row a table cell binds to
+        IF is_binding = abap_true.
+          ASSIGN lv_dummy TO <ls_record>.
+        ELSEIF record IS BOUND.
+          ASSIGN record->* TO <ls_record>.
+        ELSE.
+          RETURN.
+        ENDIF.
+        DATA(lv_value) = get_chart_number( field      = ls_measure-name
+                                           row        = <ls_record>
+                                           is_binding = is_binding ).
+        IF lv_value IS INITIAL.
+          RETURN.
+        ENDIF.
+        lv_target = COND #( WHEN ls_measure-datapoint_target_field IS NOT INITIAL
+                            THEN get_chart_number( field      = ls_measure-datapoint_target_field
+                                                   row        = <ls_record>
+                                                   is_binding = is_binding )
+                            ELSE ls_measure-datapoint_target_value ).
+        DATA(lv_color) = get_chart_color( is_field   = ls_measure
+                                          row        = <ls_record>
+                                          is_binding = is_binding ).
+      WHEN `AREA` OR `LINE` OR `COLUMN` OR `BAR` OR `BAR_STACKED`.
+        "rows - of an association, never of a table cell
+        IF is_binding = abap_true OR rows IS NOT BOUND.
+          RETURN.
+        ENDIF.
+        ASSIGN rows->* TO <lt_rows>.
+        IF <lt_rows> IS INITIAL.
+          RETURN.
+        ENDIF.
+        LOOP AT <lt_rows> ASSIGNING <ls_row>.
+          lv_index = sy-tabix.
+          DATA(lv_row_dim) = get_chart_dimension( dimension = lv_dimension
+                                                  row       = <ls_row>
+                                                  index     = lv_index ).
+          DATA(lv_row_value) = get_chart_number( field = ls_measure-name
+                                                 row   = <ls_row> ).
+          IF lv_index = 1.
+            lv_first_dim = lv_row_dim.
+            lv_first_value = lv_row_value.
+          ENDIF.
+          lv_last_dim = lv_row_dim.
+          lv_last_value = lv_row_value.
+        ENDLOOP.
+      WHEN OTHERS.
+        RETURN.
+    ENDCASE.
+
+    CASE lv_type.
+      WHEN `BULLET`.
+        lo_chart = io_parent->ele( n  = `BulletMicroChart`
+                                   ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` ) ).
+        IF lv_target IS NOT INITIAL.
+          lo_chart->a( n = `targetValue`
+                       v = lv_target ).
+        ENDIF.
+        IF ls_measure-datapoint_forecast_field IS NOT INITIAL.
+          lo_chart->a( n = `forecastValue`
+                       v = get_chart_number( field      = ls_measure-datapoint_forecast_field
+                                             row        = <ls_record>
+                                             is_binding = is_binding ) ).
+        ENDIF.
+        IF ls_measure-datapoint_min_value IS NOT INITIAL.
+          lo_chart->a( n = `minValue`
+                       t = ls_measure-datapoint_min_value ).
+        ENDIF.
+        IF ls_measure-datapoint_max_value IS NOT INITIAL.
+          lo_chart->a( n = `maxValue`
+                       t = ls_measure-datapoint_max_value ).
+        ENDIF.
+        lo_chart->ele( n  = `actual`
+                       ns = `mc`
+            )->tag( n  = `BulletMicroChartData`
+                    ns = `mc`
+                )->a( n = `value`
+                      v = lv_value
+                )->a( n = `color`
+                      v = lv_color ).
+        "the thresholds of the criticality calculation: deviation Error,
+        "tolerance Critical
+        IF ls_measure-crit_calc-improvement_direction IS NOT INITIAL.
+          lo_list = lo_chart->ele( n  = `thresholds`
+                                   ns = `mc` ).
+          DO 4 TIMES.
+            DATA(lv_threshold_field) = SWITCH string( sy-index
+                                                      WHEN 1 THEN ls_measure-crit_calc-deviation_low_field
+                                                      WHEN 2 THEN ls_measure-crit_calc-tolerance_low_field
+                                                      WHEN 3 THEN ls_measure-crit_calc-tolerance_high_field
+                                                      ELSE ls_measure-crit_calc-deviation_high_field ).
+            lv_threshold = SWITCH #( sy-index
+                                     WHEN 1 THEN ls_measure-crit_calc-deviation_low
+                                     WHEN 2 THEN ls_measure-crit_calc-tolerance_low
+                                     WHEN 3 THEN ls_measure-crit_calc-tolerance_high
+                                     ELSE ls_measure-crit_calc-deviation_high ).
+            IF lv_threshold_field IS NOT INITIAL.
+              lv_threshold = get_chart_number( field      = lv_threshold_field
+                                               row        = <ls_record>
+                                               is_binding = is_binding ).
+            ENDIF.
+            IF lv_threshold IS INITIAL.
+              CONTINUE.
+            ENDIF.
+            lo_list->tag( n  = `BulletMicroChartData`
+                          ns = `mc`
+                )->a( n = `value`
+                      v = lv_threshold
+                )->a( n = `color`
+                      v = COND string( WHEN sy-index = 1 OR sy-index = 4 THEN `Error` ELSE `Critical` ) ).
+          ENDDO.
+        ENDIF.
+
+      WHEN `DONUT`.
+        lo_chart = io_parent->ele( n  = `RadialMicroChart`
+                                   ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` )
+            )->a( n = `valueColor`
+                  v = lv_color ).
+        IF lv_target IS NOT INITIAL.
+          lo_chart->a( n = `fraction`
+                       v = lv_value
+              )->a( n = `total`
+                    v = lv_target ).
+        ELSE.
+          lo_chart->a( n = `percentage`
+                       v = lv_value ).
+        ENDIF.
+
+      WHEN `PIE`.
+        lo_chart = io_parent->ele( n  = `HarveyBallMicroChart`
+                                   ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` )
+            )->a( n = `total`
+                  v = COND string( WHEN ls_measure-datapoint_max_value IS NOT INITIAL
+                                   THEN ls_measure-datapoint_max_value
+                                   WHEN lv_target IS NOT INITIAL THEN lv_target
+                                   ELSE `100` ) ).
+        lo_chart->ele( n  = `items`
+                       ns = `mc`
+            )->tag( n  = `HarveyBallMicroChartItem`
+                    ns = `mc`
+                )->a( n = `fraction`
+                      v = lv_value
+                )->a( n = `color`
+                      v = lv_color ).
+
+      WHEN `AREA`.
+        "the measure, its target and the thresholds of its criticality
+        "calculation, each a series of points
+        lo_chart = io_parent->ele( n  = `AreaMicroChart`
+                                   ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` ) ).
+        render_area_item( io_parent = lo_chart->ele( n  = `chart`
+                                                     ns = `mc` )
+                          field     = ls_measure-name
+                          color     = `Neutral`
+                          rows      = rows ).
+        IF ls_measure-datapoint_target_field IS NOT INITIAL AND ls_measure-datapoint_target_field <> ls_measure-name.
+          render_area_item( io_parent = lo_chart->ele( n  = `target`
+                                                       ns = `mc` )
+                            field     = ls_measure-datapoint_target_field
+                            color     = `Neutral`
+                            rows      = rows ).
+        ENDIF.
+        IF ls_measure-crit_calc-deviation_low_field IS NOT INITIAL.
+          render_area_item( io_parent = lo_chart->ele( n  = `minThreshold`
+                                                       ns = `mc` )
+                            field     = ls_measure-crit_calc-deviation_low_field
+                            color     = `Error`
+                            rows      = rows ).
+        ENDIF.
+        IF ls_measure-crit_calc-deviation_high_field IS NOT INITIAL.
+          render_area_item( io_parent = lo_chart->ele( n  = `maxThreshold`
+                                                       ns = `mc` )
+                            field     = ls_measure-crit_calc-deviation_high_field
+                            color     = `Error`
+                            rows      = rows ).
+        ENDIF.
+        IF ls_measure-crit_calc-tolerance_low_field IS NOT INITIAL.
+          render_area_item( io_parent = lo_chart->ele( n  = `innerMinThreshold`
+                                                       ns = `mc` )
+                            field     = ls_measure-crit_calc-tolerance_low_field
+                            color     = `Good`
+                            rows      = rows ).
+        ENDIF.
+        IF ls_measure-crit_calc-tolerance_high_field IS NOT INITIAL.
+          render_area_item( io_parent = lo_chart->ele( n  = `innerMaxThreshold`
+                                                       ns = `mc` )
+                            field     = ls_measure-crit_calc-tolerance_high_field
+                            color     = `Good`
+                            rows      = rows ).
+        ENDIF.
+        lo_chart->ele( n  = `firstXLabel`
+                       ns = `mc`
+            )->tag( n  = `AreaMicroChartLabel`
+                    ns = `mc`
+                )->a( n = `label`
+                      t = lv_first_dim ).
+        lo_chart->ele( n  = `lastXLabel`
+                       ns = `mc`
+            )->tag( n  = `AreaMicroChartLabel`
+                    ns = `mc`
+                )->a( n = `label`
+                      t = lv_last_dim ).
+        lo_chart->ele( n  = `firstYLabel`
+                       ns = `mc`
+            )->tag( n  = `AreaMicroChartLabel`
+                    ns = `mc`
+                )->a( n = `label`
+                      t = lv_first_value ).
+        lo_chart->ele( n  = `lastYLabel`
+                       ns = `mc`
+            )->tag( n  = `AreaMicroChartLabel`
+                    ns = `mc`
+                )->a( n = `label`
+                      t = lv_last_value ).
+
+      WHEN `LINE`.
+        "a line per measure, its points colored by their criticality
+        lo_chart = io_parent->ele( n  = `LineMicroChart`
+                                   ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` )
+            )->a( n = `leftTopLabel`
+                  t = lv_first_value
+            )->a( n = `rightTopLabel`
+                  t = lv_last_value
+            )->a( n = `leftBottomLabel`
+                  t = lv_first_dim
+            )->a( n = `rightBottomLabel`
+                  t = lv_last_dim ).
+        lo_list = lo_chart->ele( n  = `lines`
+                                 ns = `mc` ).
+        LOOP AT is_chart-measures INTO DATA(lv_line_name).
+          READ TABLE is_entity-fields INTO ls_line_measure WITH KEY name = lv_line_name.
+          IF sy-subrc <> 0.
+            CONTINUE.
+          ENDIF.
+          DATA(lo_points) = lo_list->ele( n  = `LineMicroChartLine`
+                                          ns = `mc`
+              )->a( n = `type`
+                    v = COND string( WHEN sy-tabix = 1 THEN `Solid` ELSE `Dashed` )
+              )->ele( n  = `points`
+                      ns = `mc` ).
+          LOOP AT <lt_rows> ASSIGNING <ls_row>.
+            lv_index = sy-tabix.
+            DATA(lv_point) = get_chart_number( field = ls_line_measure-name
+                                               row   = <ls_row> ).
+            IF lv_point IS INITIAL.
+              CONTINUE.
+            ENDIF.
+            lo_points->tag( n  = `LineMicroChartEmphasizedPoint`
+                            ns = `mc`
+                )->a( n = `x`
+                      t = |{ lv_index - 1 }|
+                )->a( n = `y`
+                      v = lv_point
+                )->a( n = `color`
+                      v = get_chart_color( is_field = ls_line_measure
+                                           row      = <ls_row> )
+                )->a( n = `show`
+                      v = `true` ).
+          ENDLOOP.
+        ENDLOOP.
+
+      WHEN `COLUMN`.
+        lo_chart = io_parent->ele( n  = `ColumnMicroChart`
+                                   ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` ) ).
+        lo_list = lo_chart->ele( n  = `columns`
+                                 ns = `mc` ).
+        LOOP AT <lt_rows> ASSIGNING <ls_row>.
+          lv_index = sy-tabix.
+          lo_list->tag( n  = `ColumnMicroChartData`
+                        ns = `mc`
+              )->a( n = `value`
+                    v = get_chart_number( field = ls_measure-name
+                                          row   = <ls_row> )
+              )->a( n = `label`
+                    t = get_chart_dimension( dimension = lv_dimension
+                                             row       = <ls_row>
+                                             index     = lv_index )
+              )->a( n = `color`
+                    v = get_chart_color( is_field = ls_measure
+                                         row      = <ls_row> ) ).
+        ENDLOOP.
+        lo_chart->ele( n  = `leftBottomLabel`
+                       ns = `mc`
+            )->tag( n  = `ColumnMicroChartLabel`
+                    ns = `mc`
+                )->a( n = `label`
+                      t = lv_first_dim ).
+        lo_chart->ele( n  = `rightBottomLabel`
+                       ns = `mc`
+            )->tag( n  = `ColumnMicroChartLabel`
+                    ns = `mc`
+                )->a( n = `label`
+                      t = lv_last_dim ).
+
+      WHEN `BAR_STACKED`.
+        lo_list = io_parent->ele( n  = `StackedBarMicroChart`
+                                  ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` )
+            )->ele( n  = `bars`
+                    ns = `mc` ).
+        LOOP AT <lt_rows> ASSIGNING <ls_row>.
+          lo_list->tag( n  = `StackedBarMicroChartBar`
+                        ns = `mc`
+              )->a( n = `value`
+                    v = get_chart_number( field = ls_measure-name
+                                          row   = <ls_row> )
+              )->a( n = `valueColor`
+                    v = get_chart_color( is_field = ls_measure
+                                         row      = <ls_row> ) ).
+        ENDLOOP.
+
+      WHEN `BAR`.
+        lo_list = io_parent->ele( n  = `ComparisonMicroChart`
+                                  ns = `mc`
+            )->a( n = `xmlns:mc`
+                  v = `sap.suite.ui.microchart`
+            )->a( n = `size`
+                  v = SWITCH string( size WHEN `XS` THEN `XS` WHEN `S` THEN `S` WHEN `L` THEN `L` ELSE `M` )
+            )->ele( n  = `data`
+                    ns = `mc` ).
+        LOOP AT <lt_rows> ASSIGNING <ls_row>.
+          lv_index = sy-tabix.
+          lo_list->tag( n  = `ComparisonMicroChartData`
+                        ns = `mc`
+              )->a( n = `title`
+                    t = get_chart_dimension( dimension = lv_dimension
+                                             row       = <ls_row>
+                                             index     = lv_index )
+              )->a( n = `value`
+                    v = get_chart_number( field = ls_measure-name
+                                          row   = <ls_row> )
+              )->a( n = `color`
+                    v = get_chart_color( is_field = ls_measure
+                                         row      = <ls_row> ) ).
+        ENDLOOP.
+    ENDCASE.
+    result = abap_true.
+
+  ENDMETHOD.
+
+
+  METHOD get_chart_number.
+
+    FIELD-SYMBOLS <lv_value> TYPE any.
+
+    DATA lv_number TYPE decfloat34.
+
+    IF field IS INITIAL.
+      RETURN.
+    ENDIF.
+    IF is_binding = abap_true.
+      result = `{= Number(${` && field && `}) }`.
+      RETURN.
+    ENDIF.
+    UNASSIGN <lv_value>.
+    ASSIGN COMPONENT field OF STRUCTURE row TO <lv_value>.
+    IF <lv_value> IS NOT ASSIGNED.
+      RETURN.
+    ENDIF.
+    TRY.
+        lv_number = <lv_value>.
+      CATCH cx_sy_conversion_error.
+        RETURN.
+    ENDTRY.
+    result = |{ lv_number }|.
+
+  ENDMETHOD.
+
+
+  METHOD get_chart_color.
+
+    FIELD-SYMBOLS <lv_crit> TYPE any.
+
+    DATA lv_level TYPE i.
+    DATA lv_value TYPE decfloat34.
+
+    IF is_field-datapoint_crit_field IS NOT INITIAL.
+      IF is_binding = abap_true.
+        result = z2ui5_cl_rap_util=>criticality_binding( criticality = is_field-datapoint_crit_field
+                                                         kind        = `COLOR` ).
+        RETURN.
+      ENDIF.
+      UNASSIGN <lv_crit>.
+      ASSIGN COMPONENT is_field-datapoint_crit_field OF STRUCTURE row TO <lv_crit>.
+      IF <lv_crit> IS ASSIGNED.
+        TRY.
+            lv_level = <lv_crit>.
+          CATCH cx_sy_conversion_error.
+            CLEAR lv_level.
+        ENDTRY.
+      ENDIF.
+    ELSEIF is_field-crit_calc-improvement_direction IS NOT INITIAL AND is_binding = abap_false.
+      DATA(lv_number) = get_chart_number( field = is_field-name
+                                          row   = row ).
+      IF lv_number IS NOT INITIAL.
+        lv_value = lv_number.
+        lv_level = z2ui5_cl_rap_util=>criticality_by_calculation(
+                       value   = lv_value
+                       is_calc = z2ui5_cl_rap_util=>resolve_crit_calc( is_calc = is_field-crit_calc
+                                                                      row     = row ) ).
+      ENDIF.
+    ENDIF.
+    result = z2ui5_cl_rap_util=>criticality_binding( criticality = |{ lv_level }|
+                                                     kind        = `COLOR` ).
+
+  ENDMETHOD.
+
+
+  METHOD render_area_item.
+
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <ls_row> TYPE any.
+
+    DATA(lo_points) = io_parent->ele( n  = `AreaMicroChartItem`
+                                      ns = `mc`
+        )->a( n = `color`
+              v = SWITCH string( color WHEN `Error` THEN `Error` WHEN `Good` THEN `Good`
+                                       WHEN `Critical` THEN `Critical` ELSE `Neutral` )
+        )->ele( n  = `points`
+                ns = `mc` ).
+    ASSIGN rows->* TO <lt_rows>.
+    LOOP AT <lt_rows> ASSIGNING <ls_row>.
+      DATA(lv_index) = sy-tabix.
+      DATA(lv_y) = get_chart_number( field = field
+                                     row   = <ls_row> ).
+      IF lv_y IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      lo_points->tag( n  = `AreaMicroChartPoint`
+                      ns = `mc`
+          )->a( n = `x`
+                t = |{ lv_index - 1 }|
+          )->a( n = `y`
+                v = lv_y ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_chart_dimension.
+
+    FIELD-SYMBOLS <lv_dim> TYPE any.
+
+    result = |{ index }|.
+    IF dimension IS INITIAL.
+      RETURN.
+    ENDIF.
+    UNASSIGN <lv_dim>.
+    ASSIGN COMPONENT dimension OF STRUCTURE row TO <lv_dim>.
+    IF <lv_dim> IS ASSIGNED.
+      result = condense( |{ <lv_dim> }| ).
+    ENDIF.
 
   ENDMETHOD.
 

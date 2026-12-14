@@ -29,6 +29,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS facets_on_element         FOR TESTING RAISING cx_static_check.
     METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
     METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
+    METHODS micro_chart_data_point    FOR TESTING RAISING cx_static_check.
     METHODS contact_semantics         FOR TESTING RAISING cx_static_check.
     METHODS connected_fields          FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
@@ -281,6 +282,50 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `5560.00` act = ls_field-datapoint_max_value ).
     cl_abap_unit_assert=>assert_equals( exp = `AGENCYID`
                                         act = ms_entity-fields[ name = `AGENCYNAME` ]-datapoint_target_field ).
+
+  ENDMETHOD.
+
+
+  METHOD micro_chart_data_point.
+
+    TYPES:
+      BEGIN OF ty_s_row,
+        tol_low  TYPE i,
+        tol_high TYPE i,
+      END OF ty_s_row.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID` key = `UI.DATAPOINT.QUALIFIER`      value = `'Bullet'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.FORECASTVALUE`  value = `'AgencyName'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.MINIMUMVALUE`   value = `0` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.CRITICALITYCALCULATION.IMPROVEMENTDIRECTION`
+                             value = `#TARGET` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGELOWVALUEELEMENT`
+                             value = `'Tol_Low'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.CRITICALITYCALCULATION.TOLERANCERANGEHIGHVALUEELEMENT`
+                             value = `'Tol_High'` ) )
+           it_entity   = VALUE #(
+      ( key = `UI.CHART$1$.QUALIFIER`   value = `'bullet'` )
+      ( key = `UI.CHART$1$.CHARTTYPE`   value = `#BULLET` )
+      ( key = `UI.CHART$1$.DESCRIPTION` value = `'A micro chart'` )
+      ( key = `UI.CHART$1$.MEASURES$1$` value = `'AgencyId'` ) ) ).
+
+    DATA(ls_field) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `AGENCYNAME` act = ls_field-datapoint_forecast_field ).
+    cl_abap_unit_assert=>assert_equals( exp = `0`          act = ls_field-datapoint_min_value ).
+    cl_abap_unit_assert=>assert_equals( exp = `TOL_LOW`    act = ls_field-crit_calc-tolerance_low_field ).
+    cl_abap_unit_assert=>assert_equals( exp = `A micro chart` act = ms_entity-charts[ 1 ]-description ).
+
+    DATA(ls_calc) = z2ui5_cl_rap_util=>resolve_crit_calc( is_calc = ls_field-crit_calc
+                                                         row     = VALUE ty_s_row( tol_low  = 10
+                                                                                   tol_high = 20 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `10` act = ls_calc-tolerance_low ).
+    cl_abap_unit_assert=>assert_equals( exp = 3
+                                        act = z2ui5_cl_rap_util=>criticality_by_calculation( value   = 15
+                                                                                             is_calc = ls_calc ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `Critical`
+                                        act = z2ui5_cl_rap_util=>criticality_binding( criticality = `2`
+                                                                                      kind        = `COLOR` ) ).
 
   ENDMETHOD.
 

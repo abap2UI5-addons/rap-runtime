@@ -117,6 +117,9 @@ CLASS /z2ui5/cl_rap_eml DEFINITION
         "added 2026-10, third round
         is_static     TYPE abap_bool DEFAULT abap_false
         isolated      TYPE abap_bool DEFAULT abap_false
+        "the rows are drafts: %is_draft is set in every instance (since
+        "2026-12)
+        is_draft      TYPE abap_bool DEFAULT abap_false
       RETURNING
         VALUE(result) TYPE ty_s_result.
 
@@ -361,10 +364,13 @@ CLASS /z2ui5/cl_rap_eml DEFINITION
         details   TYPE /z2ui5/cl_rap_floorplan=>ty_t_message.
 
     "! the key fields of the first mapped instance - the key a business
-    "! object with early numbering assigned on create
+    "! object with early numbering assigned on create. prefer: the entity
+    "! whose instance counts - an action that creates a record and its
+    "! children maps both, in no promised order (since 2026-12)
     CLASS-METHODS get_mapped_keys
       IMPORTING
         mapped        TYPE ANY TABLE
+        prefer        TYPE string OPTIONAL
       RETURNING
         VALUE(result) TYPE /z2ui5/cl_rap_floorplan=>ty_t_name_value.
 
@@ -415,10 +421,12 @@ CLASS /z2ui5/cl_rap_eml DEFINITION
       RETURNING
         VALUE(result) TYPE /z2ui5/cl_rap_floorplan=>ty_t_name_value.
 
-    "! the first instance of a MAPPED response - its entity and the entry
+    "! the first instance of a MAPPED response - its entity and the entry;
+    "! the first of the entity prefer when it mapped one (since 2026-12)
     CLASS-METHODS get_mapped_entry
       IMPORTING
         mapped      TYPE ANY TABLE
+        prefer      TYPE string OPTIONAL
       EXPORTING
         entity_name TYPE string
         entry       TYPE REF TO data.
@@ -800,6 +808,9 @@ CLASS /z2ui5/cl_rap_eml IMPLEMENTATION.
       LOOP AT rows ASSIGNING FIELD-SYMBOL(<ls_row>).
         APPEND INITIAL LINE TO <lt_inst> ASSIGNING FIELD-SYMBOL(<ls_inst>).
         MOVE-CORRESPONDING <ls_row> TO <ls_inst>.
+        IF is_draft = abap_true.
+          set_draft( CHANGING instance = <ls_inst> ).
+        ENDIF.
         fill_action_instance( EXPORTING param    = param
                                         cid      = |Z2UI5_ACTION_{ lines( <lt_inst> ) }|
                               CHANGING  instance = <ls_inst> ).
@@ -966,6 +977,7 @@ CLASS /z2ui5/cl_rap_eml IMPLEMENTATION.
     DATA lr_late_entry TYPE REF TO data.
     DATA lv_late_entity TYPE string.
     DATA lv_subrc TYPE i.
+    DATA lv_step_entity TYPE string.
 
     TRY.
         DATA lt_previous_keys TYPE /z2ui5/cl_rap_floorplan=>ty_t_name_value.
@@ -1002,12 +1014,20 @@ CLASS /z2ui5/cl_rap_eml IMPLEMENTATION.
             RETURN.
           ENDIF.
 
-          lt_previous_keys = get_mapped_keys( lt_mapped ).
+          "the entity the step works on - its instance is the result
+          CLEAR lv_step_entity.
+          READ TABLE lt_op INTO DATA(ls_first_op) INDEX 1.
+          IF sy-subrc = 0.
+            lv_step_entity = to_upper( condense( |{ ls_first_op-entity_name }| ) ).
+          ENDIF.
+          lt_previous_keys = get_mapped_keys( mapped = lt_mapped
+                                              prefer = lv_step_entity ).
           IF ls_step-is_create = abap_true.
             result-keys = lt_previous_keys.
             CLEAR lr_late_entry.
             IF lt_previous_keys IS INITIAL.
               get_mapped_entry( EXPORTING mapped      = lt_mapped
+                                          prefer      = lv_step_entity
                                 IMPORTING entity_name = lv_late_entity
                                           entry       = lr_late_entry ).
             ENDIF.
@@ -1281,6 +1301,7 @@ CLASS /z2ui5/cl_rap_eml IMPLEMENTATION.
   METHOD get_mapped_keys.
 
     get_mapped_entry( EXPORTING mapped = mapped
+                                prefer = prefer
                       IMPORTING entry  = DATA(lr_entry) ).
     IF lr_entry IS NOT BOUND.
       RETURN.
@@ -1298,6 +1319,8 @@ CLASS /z2ui5/cl_rap_eml IMPLEMENTATION.
     FIELD-SYMBOLS <lt_entries> TYPE ANY TABLE.
     FIELD-SYMBOLS <lv_entity> TYPE any.
     DATA lr_ref TYPE REF TO data.
+    DATA lr_found TYPE REF TO data.
+    DATA lv_found_entity TYPE string.
 
     CLEAR: entity_name, entry.
     LOOP AT mapped ASSIGNING FIELD-SYMBOL(<ls_response>).
@@ -1318,12 +1341,26 @@ CLASS /z2ui5/cl_rap_eml IMPLEMENTATION.
         IF <lt_entries> IS NOT ASSIGNED.
           CONTINUE.
         ENDIF.
-        LOOP AT <lt_entries> REFERENCE INTO entry.
+        LOOP AT <lt_entries> REFERENCE INTO lr_found.
+          CLEAR lv_found_entity.
           ASSIGN COMPONENT `ENTITY_NAME` OF STRUCTURE <ls_response> TO <lv_entity>.
           IF sy-subrc = 0.
-            entity_name = to_upper( condense( |{ <lv_entity> }| ) ).
+            lv_found_entity = to_upper( condense( |{ <lv_entity> }| ) ).
           ENDIF.
-          RETURN.
+          "the first instance stands in when the preferred entity mapped none
+          IF entry IS NOT BOUND.
+            entry = lr_found.
+            entity_name = lv_found_entity.
+          ENDIF.
+          IF prefer IS INITIAL.
+            RETURN.
+          ENDIF.
+          IF lv_found_entity = to_upper( prefer ).
+            entry = lr_found.
+            entity_name = lv_found_entity.
+            RETURN.
+          ENDIF.
+          EXIT.
         ENDLOOP.
       ENDDO.
     ENDLOOP.

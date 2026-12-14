@@ -141,6 +141,9 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
         leave_changes  TYPE string VALUE `LEAVE_CHANGES`,
         "&1 is the number of rows
         export_cut     TYPE string VALUE `EXPORT_CUT`,
+        "a value its value help does not have (useForValidation; since
+        "2026-12)
+        invalid_value  TYPE string VALUE `INVALID_VALUE`,
       END OF cs_text.
 
     " Where z2ui5_if_rap_ext~extend_view may add controls
@@ -178,6 +181,13 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
     "! download_file)
     CONSTANTS cv_event_upload TYPE string VALUE `FILE_UPLOAD`.
     CONSTANTS cv_event_download TYPE string VALUE `FILE_DOWNLOAD`.
+    "! the file of a row of a table: arg 1 the field, 2 the entity, 3... the
+    "! row's keys (since 2026-12)
+    CONSTANTS cv_event_row_download TYPE string VALUE `FILE_ROW_DOWNLOAD`.
+    "! a quick view opens: arg 1 the id of the link, 2 the entity of the
+    "! row, 3 the association, 4... the row's keys - none for the record of
+    "! an object page (show_quick_view; since 2026-12)
+    CONSTANTS cv_event_quick_view TYPE string VALUE `QUICK_VIEW`.
     "! the upload dialog of a file field opens (argument the field) or is
     "! cancelled (render_upload_popup)
     CONSTANTS cv_event_upload_open TYPE string VALUE `FILE_UPLOAD_OPEN`.
@@ -250,6 +260,11 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
         "the child's fields that point at the parent - the composition
         "fills them, so a create does not send them
         parent_fields TYPE string_table,
+        "the page that opened this one edits the root's draft: this one
+        "works in that draft - it reads the draft instance, writes into it
+        "without Edit or Activate, and Save, Cancel and Back return to the
+        "caller (since 2026-12)
+        in_draft      TYPE abap_bool,
       END OF ty_s_rap_context.
 
     "! what GET PERMISSIONS answers for an entity - global, static and per
@@ -323,6 +338,10 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
         VALUE(result) TYPE abap_bool.
 
   PROTECTED SECTION.
+    "! the targets has_quick_view looked at: name the entity, value
+    "! whether it has #QUICK_VIEW facets (added 2026-12)
+    DATA mt_quick_view TYPE ty_t_name_value.
+
 
     DATA mo_ext TYPE REF TO /z2ui5/if_rap_ext.
     "! one of cs_floorplan - set by the constructor of each floorplan
@@ -336,6 +355,9 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
     "! the text element of each dropdown value help entity - the text of
     "! its entries (prepare_value_lists; added 2026-10, third round)
     DATA mt_dropdown_text TYPE ty_t_name_value.
+    "! the values of the record the dropdowns were read with - their FILTER
+    "! bindings (refresh_value_lists, since 2026-12)
+    DATA mv_value_list_key TYPE string.
 
     " what load_suggestions( ) needs of a value help entity, kept by
     " prepare_value_lists( ) so a keystroke reads no metadata (added
@@ -518,7 +540,34 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
     "! value help - run it before rendering the controls of those fields
     METHODS prepare_value_lists
       IMPORTING
-        it_fields TYPE /z2ui5/cl_rap_util=>ty_t_field_info.
+        it_fields TYPE /z2ui5/cl_rap_util=>ty_t_field_info
+        "the structure being edited - a dropdown's additional bindings
+        "with usage FILTER restrict its entries by it, as the value help
+        "(since 2026-12)
+        record    TYPE data OPTIONAL.
+
+    "! read the dropdowns again when a field their FILTER bindings name
+    "! has another value than when they were read (since 2026-12)
+    METHODS refresh_value_lists
+      IMPORTING
+        it_fields TYPE /z2ui5/cl_rap_util=>ty_t_field_info
+        record    TYPE data.
+
+    "! the fields of the record the dropdowns' FILTER bindings name - a
+    "! change of one of them reads the dropdowns again (since 2026-12)
+    METHODS get_value_list_fields
+      IMPORTING
+        it_fields     TYPE /z2ui5/cl_rap_util=>ty_t_field_info
+      RETURNING
+        VALUE(result) TYPE string_table.
+
+    "! the values of the fields get_value_list_fields names, as one string
+    METHODS get_value_list_key
+      IMPORTING
+        it_fields     TYPE /z2ui5/cl_rap_util=>ty_t_field_info
+        record        TYPE data
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! the suggestions for what the user typed into the input of a field
     "! with a value help (cv_event_suggest): the rows of the value help
@@ -559,6 +608,28 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
         is_field     TYPE /z2ui5/cl_rap_util=>ty_s_field_info
         source       TYPE data OPTIONAL
         multi_select TYPE abap_bool DEFAULT abap_false.
+
+    "! the labels of the fields of record whose value their value help
+    "! does not have - a value help definition with useForValidation,
+    "! restricted by its FILTER bindings (since 2026-12)
+    METHODS get_invalid_fields
+      IMPORTING
+        it_fields     TYPE /z2ui5/cl_rap_util=>ty_t_field_info
+        record        TYPE data
+      RETURNING
+        VALUE(result) TYPE string_table.
+
+    "! the value helps of a collective value help is_field names (the value
+    "! help definitions of its element in the collective one): each with
+    "! its restriction, the field's additional bindings
+    "! carried over to the element they name - empty for any other value
+    "! help (since 2026-12)
+    METHODS get_value_help_alternatives
+      IMPORTING
+        is_field      TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+        source        TYPE data OPTIONAL
+      RETURNING
+        VALUE(result) TYPE /z2ui5/cl_rap_value_help=>ty_t_alternative.
 
     "! the value help this floorplan called, when the roundtrip is its
     "! return and the user confirmed - unbound otherwise
@@ -725,6 +796,9 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
         "ISOLATED: one request per row (ty_s_action-invocation_grouping) -
         "added 2026-10, third round
         invocation_grouping TYPE string OPTIONAL
+        "the rows are drafts - the action runs on the draft instances, the
+        "permissions are those of the drafts (since 2026-12)
+        is_draft      TYPE abap_bool DEFAULT abap_false
       RETURNING
         VALUE(result) TYPE ty_s_result.
 
@@ -951,6 +1025,137 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
         it_fields TYPE /z2ui5/cl_rap_util=>ty_t_field_info
         source    TYPE data.
 
+    "! whether a @UI.dataPoint shows as an indicator - #RATING or
+    "! #PROGRESS (added 2026-12)
+    METHODS is_visual_data_point
+      IMPORTING
+        is_field      TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! a table cell of a @UI.dataPoint with a visualization - a
+    "! RatingIndicator or a ProgressIndicator bound to the row (added
+    "! 2026-12)
+    METHODS render_data_point_cell
+      IMPORTING
+        io_cells TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_field TYPE /z2ui5/cl_rap_util=>ty_s_field_info.
+
+    "! the mailto: or tel: link of a field @Semantics calls an e-mail
+    "! address or a phone number - initial for any other field and for an
+    "! empty value (added 2026-12)
+    METHODS get_semantic_href
+      IMPORTING
+        is_field      TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+        value         TYPE any
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! whether the target of association (of is_entity) has #QUICK_VIEW
+    "! facets - an @ObjectModel.foreignKey.association opens them from the
+    "! field's value; remembered per target (added 2026-12)
+    METHODS has_quick_view
+      IMPORTING
+        is_entity     TYPE /z2ui5/cl_rap_util=>ty_s_entity_info
+        association   TYPE string
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! a link that opens the quick view of the target of association
+    "! (cv_event_quick_view) - text a text, or with is_binding the binding
+    "! of a table cell; key_args the row's keys, ${KEY} in a table, none
+    "! for the record of an object page (added 2026-12)
+    METHODS render_quick_view_link
+      IMPORTING
+        io_parent   TYPE REF TO /z2ui5/cl_ui5_view_builder
+        text        TYPE string
+        is_binding  TYPE abap_bool OPTIONAL
+        entity_name TYPE string
+        association TYPE string
+        key_args    TYPE string_table OPTIONAL
+        client      TYPE REF TO /z2ui5/if_client.
+
+    "! on cv_event_quick_view: the target of the association of row (a row
+    "! of is_entity) read and shown in a popover by the link - its
+    "! #QUICK_VIEW facets, else its contact data (@Semantics), else its
+    "! line item fields (added 2026-12)
+    METHODS show_quick_view
+      IMPORTING
+        client    TYPE REF TO /z2ui5/if_client
+        is_entity TYPE /z2ui5/cl_rap_util=>ty_s_entity_info
+        row       TYPE any.
+
+    "! the value of a field of row as a quick view shows it - with its
+    "! text by @ObjectModel.text.element and @UI.textArrangement (added
+    "! 2026-12)
+    METHODS get_quick_view_text
+      IMPORTING
+        is_field      TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+        row           TYPE any
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! the fields of a quick view, each its label over its value - at most
+    "! twelve, skip_field (the title) left out (added 2026-12)
+    METHODS render_quick_view_fields
+      IMPORTING
+        io_parent  TYPE REF TO /z2ui5/cl_ui5_view_builder
+        it_fields  TYPE /z2ui5/cl_rap_util=>ty_t_field_info
+        row        TYPE any
+        skip_field TYPE string.
+
+    "! the keys a table event carries from argument index on, named in the
+    "! order of key_fields (added 2026-12)
+    METHODS get_event_keys
+      IMPORTING
+        client        TYPE REF TO /z2ui5/if_client
+        key_fields    TYPE string_table
+        index         TYPE i
+      RETURNING
+        VALUE(result) TYPE ty_t_name_value.
+
+    "! a table cell of an #AS_CHART column: the first measure of the
+    "! chart its valueQualifier names, as a progress against the target or
+    "! maximum of its data point - sap.m, no micro chart (added 2026-12)
+    METHODS render_chart_cell
+      IMPORTING
+        io_cells  TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_field  TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+        is_entity TYPE /z2ui5/cl_rap_util=>ty_s_entity_info.
+
+    "! a @UI.dataPoint with a visualization of one record: the value
+    "! against its target - row is the record of a targetValueElement
+    "! (added 2026-12)
+    METHODS render_data_point_value
+      IMPORTING
+        io_parent TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_field  TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+        value     TYPE any
+        row       TYPE any OPTIONAL
+        state     TYPE string OPTIONAL.
+
+    "! a table cell of a file (@Semantics.largeObject): a link that
+    "! downloads it - the table does not hold the file, the click reads
+    "! the row by key_fields (download_row_file; since 2026-12)
+    METHODS render_file_cell
+      IMPORTING
+        io_cells    TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_field    TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+        entity_name TYPE string
+        key_fields  TYPE string_table
+        client      TYPE REF TO /z2ui5/if_client.
+
+    "! on cv_event_row_download for entity_name (the caller checks it is
+    "! one it shows): the row of the keys the event names read - the
+    "! active instance, else its draft - and its file downloaded
+    "! (download_file; since 2026-12)
+    METHODS download_row_file
+      IMPORTING
+        client      TYPE REF TO /z2ui5/if_client
+        entity_name TYPE string
+        it_fields   TYPE /z2ui5/cl_rap_util=>ty_t_field_info
+        key_fields  TYPE string_table.
+
     "! the name of the default function of action (BDEF `default function
     "! GetDefaultsFor...`) - GetDefaultsFor and the action's name, as RAP
     "! names it; redefine it for another (added 2026-10, third round)
@@ -974,6 +1179,40 @@ CLASS /z2ui5/cl_rap_floorplan DEFINITION
         is_draft    TYPE abap_bool DEFAULT abap_false
       CHANGING
         param       TYPE data.
+
+    "! the default values of a new record of entity_name into the initial
+    "! fields of row - what the default function of the create answers
+    "! (BDEF create { default function GetDefaultsForCreate; }, static),
+    "! for a create by association (context-parent, -association) that of
+    "! the association on the parent instance (association { create {
+    "! default function GetDefaultsFor plus its name; } }), is_draft its
+    "! draft. get_default_function_name names them: Create, the association
+    "! without its underscore. Nothing changes without one (since 2026-12)
+    "! the IANA code of the time zone sap_time_zone (I_TimeZoneIANACodeMap),
+    "! empty where it is not known or the view is not there (since 2026-12)
+    METHODS get_iana_time_zone
+      IMPORTING
+        sap_time_zone TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! a time stamp (TIMESTAMP or TIMESTAMPL) in the time zone
+    "! time_zone, with the zone's name - empty when it is no time stamp or
+    "! the zone is not known (since 2026-12)
+    METHODS format_in_time_zone
+      IMPORTING
+        val           TYPE any
+        time_zone     TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
+
+    METHODS apply_create_defaults
+      IMPORTING
+        entity_name TYPE string
+        context     TYPE ty_s_rap_context OPTIONAL
+        is_draft    TYPE abap_bool DEFAULT abap_false
+      CHANGING
+        row         TYPE data.
 
     "! the most bytes an uploaded file may have by default (5 MB)
     CONSTANTS cv_file_max_size TYPE i VALUE 5242880.
@@ -1457,6 +1696,7 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
         WHEN cs_text-discard_changes THEN `Änderungen verwerfen`
         WHEN cs_text-leave_changes THEN `Ihre Änderungen sind nicht gesichert. Verwerfen?`
         WHEN cs_text-export_cut    THEN `Nur die ersten &1 Zeilen wurden exportiert`
+        WHEN cs_text-invalid_value THEN `Ungültiger Wert`
         ELSE key ).
     ELSE.
       "the text pool of this class, original language English - translate
@@ -1563,6 +1803,7 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
         WHEN cs_text-discard_changes THEN 'Discard changes'(099)
         WHEN cs_text-leave_changes  THEN 'Your changes are not saved. Discard them?'(100)
         WHEN cs_text-export_cut     THEN 'Only the first &1 rows were exported'(101)
+        WHEN cs_text-invalid_value  THEN 'Invalid value'(102)
         ELSE key ).
     ENDIF.
 
@@ -2025,6 +2266,43 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD refresh_value_lists.
+    IF get_value_list_key( it_fields = it_fields
+                           record    = record ) <> mv_value_list_key.
+      prepare_value_lists( it_fields = it_fields
+                           record    = record ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_value_list_fields.
+    LOOP AT it_fields INTO DATA(ls_field)
+      WHERE value_help-is_dropdown = abap_true AND is_hidden = abap_false.
+      LOOP AT ls_field-value_help-additional_binding INTO DATA(ls_bind)
+        WHERE local_element IS NOT INITIAL.
+        IF ls_bind-usage IS NOT INITIAL AND to_upper( ls_bind-usage ) NS `FILTER`.
+          CONTINUE.
+        ENDIF.
+        DATA(lv_local) = to_upper( ls_bind-local_element ).
+        IF NOT line_exists( result[ table_line = lv_local ] ).
+          APPEND lv_local TO result.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD get_value_list_key.
+    FIELD-SYMBOLS <lv_key_value> TYPE any.
+    LOOP AT get_value_list_fields( it_fields ) INTO DATA(lv_name).
+      ASSIGN COMPONENT lv_name OF STRUCTURE record TO <lv_key_value>.
+      IF sy-subrc = 0.
+        result = |{ result }{ lv_name }={ <lv_key_value> };|.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD prepare_value_lists.
 
     DATA lt_comp TYPE cl_abap_structdescr=>component_table.
@@ -2036,7 +2314,14 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
     DATA lr_rows TYPE REF TO data.
     FIELD-SYMBOLS <lt_fixed> TYPE ty_t_name_value.
 
-    CLEAR: mr_value_lists, mt_dropdown_text.
+    DATA lv_list_where TYPE string.
+    DATA lt_list_filters TYPE /z2ui5/cl_rap_util=>ty_t_name_value.
+
+    CLEAR: mr_value_lists, mt_dropdown_text, mv_value_list_key.
+    IF record IS SUPPLIED.
+      mv_value_list_key = get_value_list_key( it_fields = it_fields
+                                              record    = record ).
+    ENDIF.
 
     LOOP AT it_fields INTO DATA(ls_field)
       WHERE value_help-is_dropdown = abap_true AND is_hidden = abap_false.
@@ -2052,7 +2337,32 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
         "in the order of the element - a stable list, the same each time
         "(since 2026-11)
         DATA(ls_list_entity) = /z2ui5/cl_rap_util=>read_entity( ls_field-value_help-entity_name ).
+        "restricted like the value help: the FILTER bindings, by the record
+        "and by constants (since 2026-12)
+        CLEAR lv_list_where.
+        IF record IS SUPPLIED.
+          lt_list_filters = /z2ui5/cl_rap_util=>get_value_help_filters( it_bindings = ls_field-value_help-additional_binding
+                                                                      source      = record ).
+        ELSE.
+          lt_list_filters = /z2ui5/cl_rap_util=>get_value_help_filters( ls_field-value_help-additional_binding ).
+        ENDIF.
+        LOOP AT lt_list_filters INTO DATA(ls_list_filter).
+          READ TABLE ls_list_entity-fields INTO DATA(ls_list_filter_field)
+            WITH KEY name = to_upper( ls_list_filter-name ).
+          IF sy-subrc <> 0.
+            CONTINUE.
+          ENDIF.
+          DATA(lv_list_cond) = build_filter_condition( is_field = ls_list_filter_field
+                                                       value    = ls_list_filter-value
+                                                       exact    = abap_true ).
+          IF lv_list_cond IS INITIAL.
+            CONTINUE.
+          ENDIF.
+          lv_list_where = COND #( WHEN lv_list_where IS INITIAL THEN lv_list_cond
+                                  ELSE |{ lv_list_where } AND { lv_list_cond }| ).
+        ENDLOOP.
         lr_rows = select_rows( entity_name = ls_field-value_help-entity_name
+                               where       = lv_list_where
                                order_by    = /z2ui5/cl_rap_util=>get_default_order_by(
                                                is_entity = ls_list_entity
                                                first     = ls_field-value_help-element ) ).
@@ -2470,6 +2780,26 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
 
     mv_vh_target = is_field-name.
 
+    "a collective value help: its first value help, the others to choose
+    "(since 2026-12)
+    DATA(lt_alternatives) = COND #( WHEN source IS SUPPLIED
+                                    THEN get_value_help_alternatives( is_field = is_field
+                                                                      source   = source )
+                                    ELSE get_value_help_alternatives( is_field ) ).
+    IF lt_alternatives IS NOT INITIAL.
+      DATA(ls_first) = lt_alternatives[ 1 ].
+      DATA(lo_collective) = NEW /z2ui5/cl_rap_value_help(
+        cds_view_name = ls_first-entity_name
+        element       = ls_first-element
+        title         = is_field-label
+        multi_select  = multi_select
+        filters       = ls_first-filters
+        alternatives  = lt_alternatives ).
+      lo_collective->set_extension( mo_ext ).
+      client->nav_app_call( lo_collective ).
+      RETURN.
+    ENDIF.
+
     DATA(lo_vh) = NEW /z2ui5/cl_rap_value_help(
       cds_view_name = is_field-value_help-entity_name
       element       = is_field-value_help-element
@@ -2478,6 +2808,107 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
       filters       = lt_filter ).
     lo_vh->set_extension( mo_ext ).
     client->nav_app_call( lo_vh ).
+
+  ENDMETHOD.
+
+
+  METHOD get_invalid_fields.
+
+    FIELD-SYMBOLS <lv_checked> TYPE any.
+    DATA lt_check_and TYPE string_table.
+
+    LOOP AT it_fields INTO DATA(ls_checked_field) WHERE value_helps IS NOT INITIAL.
+      READ TABLE ls_checked_field-value_helps INTO DATA(ls_check_vh) WITH KEY use_for_validation = abap_true.
+      IF sy-subrc <> 0 OR ls_check_vh-entity_name IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      ASSIGN COMPONENT ls_checked_field-name OF STRUCTURE record TO <lv_checked>.
+      IF sy-subrc <> 0 OR <lv_checked> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      DATA(ls_check_entity) = /z2ui5/cl_rap_util=>read_entity( ls_check_vh-entity_name ).
+      DATA(lv_check_element) = COND string( WHEN ls_check_vh-element IS NOT INITIAL
+                                            THEN ls_check_vh-element
+                                            ELSE ls_checked_field-name ).
+      READ TABLE ls_check_entity-fields INTO DATA(ls_check_target) WITH KEY name = lv_check_element.
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+      "the value, and what the FILTER bindings restrict it to
+      CLEAR lt_check_and.
+      APPEND build_filter_condition( is_field = ls_check_target
+                                     value    = |{ <lv_checked> }|
+                                     exact    = abap_true ) TO lt_check_and.
+      LOOP AT /z2ui5/cl_rap_util=>get_value_help_filters( it_bindings = ls_check_vh-additional_binding
+                                                         source      = record ) INTO DATA(ls_check_filter)
+        WHERE value IS NOT INITIAL.
+        READ TABLE ls_check_entity-fields INTO DATA(ls_check_filter_field) WITH KEY name = to_upper( ls_check_filter-name ).
+        IF sy-subrc = 0.
+          APPEND build_filter_condition( is_field = ls_check_filter_field
+                                         value    = ls_check_filter-value
+                                         exact    = abap_true ) TO lt_check_and.
+        ENDIF.
+      ENDLOOP.
+      DELETE lt_check_and WHERE table_line IS INITIAL.
+      IF count_rows( entity_name = ls_check_vh-entity_name
+                     where       = concat_lines_of( table = lt_check_and sep = ` AND ` ) ) = 0.
+        APPEND ls_checked_field-label TO result.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_value_help_alternatives.
+
+    DATA lt_alt_bindings TYPE /z2ui5/cl_rap_util=>ty_t_additional_binding.
+    DATA lv_alt_count TYPE i.
+
+    IF is_field-value_help-entity_name IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_collective) = /z2ui5/cl_rap_util=>read_entity( is_field-value_help-entity_name ).
+    IF ls_collective-collective_for IS INITIAL.
+      RETURN.
+    ENDIF.
+    "the element of the collective value help the field is bound to
+    DATA(lv_cvh_element) = COND string( WHEN is_field-value_help-element IS NOT INITIAL
+                                        THEN is_field-value_help-element
+                                        WHEN ls_collective-collective_for <> `*`
+                                        THEN ls_collective-collective_for
+                                        ELSE is_field-name ).
+    READ TABLE ls_collective-fields INTO DATA(ls_cvh_field) WITH KEY name = lv_cvh_element.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    LOOP AT ls_cvh_field-value_helps INTO DATA(ls_alt_vh) WHERE entity_name IS NOT INITIAL.
+      lv_alt_count = lv_alt_count + 1.
+      "an additional binding names an element of the collective value help:
+      "the field's binding of that element says which field of the record
+      CLEAR lt_alt_bindings.
+      LOOP AT ls_alt_vh-additional_binding INTO DATA(ls_alt_binding).
+        IF ls_alt_binding-local_element IS NOT INITIAL.
+          READ TABLE is_field-value_help-additional_binding INTO DATA(ls_field_binding)
+            WITH KEY element = to_upper( ls_alt_binding-local_element ).
+          IF sy-subrc <> 0 OR ls_field_binding-local_element IS INITIAL.
+            CONTINUE.
+          ENDIF.
+          ls_alt_binding-local_element = ls_field_binding-local_element.
+        ENDIF.
+        APPEND ls_alt_binding TO lt_alt_bindings.
+      ENDLOOP.
+      APPEND VALUE #(
+        name        = |{ lv_alt_count }|
+        label       = COND #( WHEN ls_alt_vh-label IS NOT INITIAL THEN ls_alt_vh-label ELSE ls_alt_vh-entity_name )
+        entity_name = ls_alt_vh-entity_name
+        element     = COND #( WHEN ls_alt_vh-element IS NOT INITIAL THEN ls_alt_vh-element ELSE lv_cvh_element )
+        filters     = COND #( WHEN source IS SUPPLIED
+                              THEN /z2ui5/cl_rap_util=>get_value_help_filters( it_bindings = lt_alt_bindings
+                                                                             source      = source )
+                              ELSE /z2ui5/cl_rap_util=>get_value_help_filters( lt_alt_bindings ) ) )
+        TO result.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -3327,7 +3758,8 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
     "is refused, whoever asks (since 2026-10, third round)
     DATA(ls_perm) = get_permissions( entity_name = entity_name
                                      context     = context
-                                     rows        = COND #( WHEN lv_static = abap_false THEN lr_rows ) ).
+                                     rows        = COND #( WHEN lv_static = abap_false THEN lr_rows )
+                                     is_draft    = is_draft ).
     IF ls_perm-answered = abap_true.
       IF /z2ui5/cl_rap_util=>is_permitted( ops  = ls_perm-global-actions
                                           name = action ) = abap_false.
@@ -3370,7 +3802,8 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
                                                param       = param
                                                context     = context
                                                is_static   = lv_static
-                                               isolated    = xsdbool( to_upper( invocation_grouping ) CS `ISOLATED` ) ).
+                                               isolated    = xsdbool( to_upper( invocation_grouping ) CS `ISOLATED` )
+                                               is_draft    = is_draft ).
 
     IF result-success = abap_true AND mo_ext IS BOUND.
       mo_ext->after_save( entity_name = entity_name
@@ -3932,6 +4365,484 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD is_visual_data_point.
+    result = xsdbool( is_field-datapoint_visualization = `RATING` OR is_field-datapoint_visualization = `PROGRESS` ).
+  ENDMETHOD.
+
+
+  METHOD render_data_point_cell.
+
+    DATA(lv_target) = COND string( WHEN is_field-datapoint_target_field IS NOT INITIAL
+                                   THEN `${` && is_field-datapoint_target_field && `}`
+                                   WHEN is_field-datapoint_target_value IS NOT INITIAL
+                                   THEN is_field-datapoint_target_value ).
+    CASE is_field-datapoint_visualization.
+      WHEN `RATING`.
+        io_cells->tag( `RatingIndicator`
+            )->a( n = `value`
+                  v = |\{{ is_field-name }\}|
+            )->a( n = `maxValue`
+                  v = COND string( WHEN is_field-datapoint_target_field IS NOT INITIAL
+                                   THEN |\{{ is_field-datapoint_target_field }\}|
+                                   WHEN is_field-datapoint_target_value IS NOT INITIAL
+                                   THEN is_field-datapoint_target_value
+                                   ELSE `5` )
+            )->a( n = `displayOnly`
+                  v = `true`
+            )->a( n = `iconSize`
+                  v = `1rem` ).
+      WHEN `PROGRESS`.
+        IF lv_target IS INITIAL.
+          lv_target = `100`.
+        ENDIF.
+        DATA(lo_progress) = io_cells->tag( `ProgressIndicator`
+            )->a( n = `percentValue`
+                  v = |\{= { lv_target } > 0 ? Math.min( 100, Math.max( 0, $\{{ is_field-name }\} * 100 / { lv_target } ) ) : 0 \}|
+            )->a( n = `displayValue`
+                  v = |\{{ is_field-name }\}|
+            )->a( n = `showValue`
+                  v = `true` ).
+        IF is_field-datapoint_crit_field IS NOT INITIAL.
+          lo_progress->a( n = `state`
+                          v = criticality_expression( is_field-datapoint_crit_field ) ).
+        ENDIF.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD get_semantic_href.
+
+    DATA(lv_value) = condense( |{ value }| ).
+    IF lv_value IS INITIAL.
+      RETURN.
+    ENDIF.
+    CASE is_field-semantics_kind.
+      WHEN `EMAIL`.
+        result = |mailto:{ lv_value }|.
+      WHEN `PHONE`.
+        result = |tel:{ replace( val = lv_value sub = ` ` with = `` occ = 0 ) }|.
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD has_quick_view.
+
+    READ TABLE is_entity-associations INTO DATA(ls_assoc) WITH KEY name = to_upper( association ).
+    IF sy-subrc <> 0 OR ls_assoc-conditions IS INITIAL OR ls_assoc-target IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lv_target) = to_upper( ls_assoc-target ).
+    READ TABLE mt_quick_view INTO DATA(ls_known) WITH KEY name = lv_target.
+    IF sy-subrc = 0.
+      result = xsdbool( ls_known-value = abap_true ).
+      RETURN.
+    ENDIF.
+    DATA(ls_target) = /z2ui5/cl_rap_util=>read_entity( lv_target ).
+    LOOP AT ls_target-facets TRANSPORTING NO FIELDS WHERE purpose CS `QUICK_VIEW`.
+      result = abap_true.
+      EXIT.
+    ENDLOOP.
+    APPEND VALUE #( name = lv_target value = result ) TO mt_quick_view.
+
+  ENDMETHOD.
+
+
+  METHOD render_quick_view_link.
+
+    DATA(lt_arg) = VALUE string_table( ( `${$source>/id}` ) ( entity_name ) ( to_upper( association ) ) ).
+    APPEND LINES OF key_args TO lt_arg.
+    IF is_binding = abap_true.
+      io_parent->tag( `Link`
+          )->a( n = `text`
+                v = text
+          )->a( n = `press`
+                v = client->_event( val   = cv_event_quick_view
+                                    t_arg = lt_arg ) ).
+    ELSE.
+      io_parent->tag( `Link`
+          )->a( n = `text`
+                t = text
+          )->a( n = `press`
+                v = client->_event( val   = cv_event_quick_view
+                                    t_arg = lt_arg ) ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD render_quick_view_fields.
+
+    FIELD-SYMBOLS <lv_shown> TYPE any.
+
+    DATA(lv_count) = 0.
+    LOOP AT it_fields INTO DATA(ls_field).
+      UNASSIGN <lv_shown>.
+      ASSIGN COMPONENT ls_field-name OF STRUCTURE row TO <lv_shown>.
+      IF <lv_shown> IS NOT ASSIGNED OR ls_field-name = skip_field.
+        CONTINUE.
+      ENDIF.
+      lv_count = lv_count + 1.
+      IF lv_count > 12.
+        EXIT.
+      ENDIF.
+      DATA(lo_line) = io_parent->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiTinyMarginBottom` ).
+      lo_line->tag( `Label`
+          )->a( n = `text`
+                t = ls_field-label ).
+      DATA(lv_href) = get_semantic_href( is_field = ls_field
+                                         value    = <lv_shown> ).
+      IF lv_href IS NOT INITIAL.
+        lo_line->tag( `Link`
+            )->a( n = `text`
+                  t = get_quick_view_text( is_field = ls_field
+                                           row      = row )
+            )->a( n = `href`
+                  t = lv_href ).
+      ELSE.
+        lo_line->tag( `Text`
+            )->a( n = `text`
+                  t = get_quick_view_text( is_field = ls_field
+                                           row      = row ) ).
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_event_keys.
+
+    LOOP AT key_fields INTO DATA(lv_key_field).
+      APPEND VALUE #( name  = lv_key_field
+                      value = client->get_event_arg( index + sy-tabix - 1 ) ) TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_quick_view_text.
+
+    FIELD-SYMBOLS <lv_value> TYPE any.
+    FIELD-SYMBOLS <lv_text> TYPE any.
+    DATA lv_date TYPE d.
+    DATA lv_time TYPE t.
+
+    ASSIGN COMPONENT is_field-name OF STRUCTURE row TO <lv_value>.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    TRY.
+        IF is_field-is_boolean = abap_true.
+          result = COND #( WHEN <lv_value> = abap_true THEN get_text( cs_text-yes ) ELSE get_text( cs_text-no ) ).
+        ELSEIF is_field-type_kind = `DATS`.
+          lv_date = <lv_value>.
+          result = COND #( WHEN lv_date IS NOT INITIAL THEN |{ lv_date DATE = USER }| ).
+        ELSEIF is_field-type_kind = `TIMS`.
+          lv_time = <lv_value>.
+          result = |{ lv_time TIME = USER }|.
+        ELSE.
+          result = condense( |{ <lv_value> }| ).
+        ENDIF.
+      CATCH cx_root.
+        result = |{ <lv_value> }|.
+    ENDTRY.
+
+    "its text by @ObjectModel.text.element
+    IF is_field-text_element IS INITIAL.
+      RETURN.
+    ENDIF.
+    ASSIGN COMPONENT is_field-text_element OF STRUCTURE row TO <lv_text>.
+    IF sy-subrc <> 0 OR <lv_text> IS INITIAL.
+      RETURN.
+    ENDIF.
+    result = SWITCH #( is_field-text_arrangement
+      WHEN `TEXT_ONLY`     THEN |{ <lv_text> }|
+      WHEN `TEXT_LAST`     THEN |{ result } ({ <lv_text> })|
+      WHEN `TEXT_SEPARATE` THEN result
+      ELSE |{ <lv_text> } ({ result })| ).
+
+  ENDMETHOD.
+
+
+  METHOD show_quick_view.
+
+    FIELD-SYMBOLS <lt_targets> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_local> TYPE any.
+    DATA lt_values TYPE ty_t_name_value.
+    DATA lt_names TYPE string_table.
+    DATA lt_fields TYPE /z2ui5/cl_rap_util=>ty_t_field_info.
+    DATA lv_shown TYPE abap_bool.
+
+    DATA(lv_by_id) = client->get_event_arg( ).
+    DATA(lv_association) = to_upper( client->get_event_arg( 3 ) ).
+    READ TABLE is_entity-associations INTO DATA(ls_assoc) WITH KEY name = lv_association.
+    IF sy-subrc <> 0 OR ls_assoc-conditions IS INITIAL OR lv_by_id IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    "the target by the association's ON condition
+    DATA(lv_target) = to_upper( ls_assoc-target ).
+    DATA(ls_target) = /z2ui5/cl_rap_util=>read_entity( lv_target ).
+    LOOP AT ls_assoc-conditions INTO DATA(ls_condition).
+      UNASSIGN <lv_local>.
+      ASSIGN COMPONENT ls_condition-local OF STRUCTURE row TO <lv_local>.
+      IF <lv_local> IS NOT ASSIGNED OR NOT line_exists( ls_target-fields[ name = ls_condition-target ] ).
+        RETURN.
+      ENDIF.
+      APPEND VALUE #( name = ls_condition-target value = |{ <lv_local> }| ) TO lt_values.
+      APPEND ls_condition-target TO lt_names.
+    ENDLOOP.
+    DATA(lr_targets) = select_rows( entity_name = lv_target
+                                    where       = build_key_condition( lt_names )
+                                    host        = create_host( entity_name = lv_target
+                                                               values      = lt_values )
+                                    max_rows    = 1 ).
+    IF lr_targets IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_targets->* TO <lt_targets>.
+    READ TABLE <lt_targets> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_target>).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_view) = /z2ui5/cl_ui5_view_builder=>factory( ).
+    DATA(lo_popover) = lo_view->ele( n  = `FragmentDefinition`
+                                      ns = `core`
+        )->a( n = `xmlns`
+              v = `sap.m`
+        )->a( n = `xmlns:core`
+              v = `sap.ui.core`
+        )->ele( `Popover`
+            )->a( n = `title`
+                  t = COND #( WHEN ls_target-header_info-type_name IS NOT INITIAL
+                              THEN ls_target-header_info-type_name
+                              ELSE replace( val = ls_assoc-name sub = `_` with = `` ) )
+            )->a( n = `placement`
+                  v = `Auto`
+            )->a( n = `contentWidth`
+                  v = `22rem` ).
+    DATA(lo_box) = lo_popover->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiSmallMargin` ).
+
+    "the record's title by its header info
+    IF ls_target-header_info-title_field IS NOT INITIAL.
+      READ TABLE ls_target-fields INTO DATA(ls_title_field) WITH KEY name = to_upper( ls_target-header_info-title_field ).
+      IF sy-subrc = 0.
+        lo_box->tag( `Title`
+            )->a( n = `text`
+                  t = get_quick_view_text( is_field = ls_title_field
+                                           row      = <ls_target> )
+            )->a( n = `class`
+                  v = `sapUiSmallMarginBottom` ).
+      ENDIF.
+    ENDIF.
+
+    "its #QUICK_VIEW facets - else what @Semantics calls contact data, else
+    "its line item
+    DATA(lv_skip) = to_upper( ls_target-header_info-title_field ).
+    LOOP AT ls_target-facets INTO DATA(ls_facet) WHERE purpose CS `QUICK_VIEW`.
+      CLEAR lt_fields.
+      IF ls_facet-type CS `IDENTIFICATION`.
+        LOOP AT ls_target-fields INTO DATA(ls_ident) WHERE is_identification = abap_true AND is_hidden = abap_false.
+          APPEND ls_ident TO lt_fields.
+        ENDLOOP.
+        SORT lt_fields BY identification_pos.
+      ELSE.
+        lt_fields = /z2ui5/cl_rap_util=>get_field_group_fields( it_fields  = ls_target-fields
+                                                               qualifier = ls_facet-target_qualifier ).
+      ENDIF.
+      IF ls_facet-label IS NOT INITIAL AND lt_fields IS NOT INITIAL.
+        lo_box->tag( `Title`
+            )->a( n = `text`
+                  t = ls_facet-label
+            )->a( n = `level`
+                  v = `H6` ).
+      ENDIF.
+      render_quick_view_fields( io_parent   = lo_box
+                                it_fields   = lt_fields
+                                row         = <ls_target>
+                                skip_field  = lv_skip ).
+      lv_shown = abap_true.
+    ENDLOOP.
+    IF lv_shown = abap_false.
+      CLEAR lt_fields.
+      LOOP AT ls_target-fields INTO DATA(ls_contact) WHERE semantics_kind IS NOT INITIAL AND is_hidden = abap_false.
+        APPEND ls_contact TO lt_fields.
+      ENDLOOP.
+      IF lt_fields IS INITIAL.
+        LOOP AT ls_target-fields INTO DATA(ls_line) WHERE line_item_pos > 0 AND is_hidden = abap_false.
+          APPEND ls_line TO lt_fields.
+        ENDLOOP.
+        SORT lt_fields BY line_item_pos.
+      ENDIF.
+      render_quick_view_fields( io_parent   = lo_box
+                                it_fields   = lt_fields
+                                row         = <ls_target>
+                                skip_field  = lv_skip ).
+    ENDIF.
+
+    client->popover_display( xml   = lo_view->stringify( )
+                             by_id = lv_by_id ).
+
+  ENDMETHOD.
+
+
+  METHOD render_chart_cell.
+
+    DATA ls_measure TYPE /z2ui5/cl_rap_util=>ty_s_field_info.
+    READ TABLE is_entity-charts INTO DATA(ls_chart) WITH KEY qualifier = is_field-line_item_value_qualifier.
+    IF sy-subrc = 0 AND ls_chart-measures IS NOT INITIAL.
+      READ TABLE is_entity-fields INTO ls_measure WITH KEY name = ls_chart-measures[ 1 ].
+      IF sy-subrc = 0 AND ( ls_measure-datapoint_target_value IS NOT INITIAL
+                            OR ls_measure-datapoint_target_field IS NOT INITIAL
+                            OR ls_measure-datapoint_max_value IS NOT INITIAL ).
+        ls_measure-datapoint_visualization = `PROGRESS`.
+        IF ls_measure-datapoint_target_value IS INITIAL AND ls_measure-datapoint_target_field IS INITIAL.
+          ls_measure-datapoint_target_value = ls_measure-datapoint_max_value.
+        ENDIF.
+        render_data_point_cell( io_cells = io_cells
+                                is_field = ls_measure ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    "a chart without a target to measure against: the value
+    io_cells->tag( `Text`
+        )->a( n = `text`
+              v = |\{{ COND #( WHEN ls_measure-name IS NOT INITIAL THEN ls_measure-name ELSE is_field-name ) }\}| ).
+
+  ENDMETHOD.
+
+
+  METHOD render_data_point_value.
+
+    FIELD-SYMBOLS <lv_target> TYPE any.
+
+    DATA lv_value TYPE decfloat34.
+    DATA lv_max TYPE decfloat34.
+    TRY.
+        lv_value = value.
+        lv_max = COND #( WHEN is_field-datapoint_target_value IS NOT INITIAL
+                         THEN is_field-datapoint_target_value
+                         WHEN is_field-datapoint_max_value IS NOT INITIAL
+                         THEN is_field-datapoint_max_value
+                         WHEN is_field-datapoint_visualization = `RATING` THEN 5
+                         ELSE 100 ).
+        IF is_field-datapoint_target_field IS NOT INITIAL AND row IS SUPPLIED.
+          ASSIGN COMPONENT is_field-datapoint_target_field OF STRUCTURE row TO <lv_target>.
+          IF sy-subrc = 0.
+            lv_max = <lv_target>.
+          ENDIF.
+        ENDIF.
+      CATCH cx_sy_conversion_error.
+        RETURN.
+    ENDTRY.
+
+    CASE is_field-datapoint_visualization.
+      WHEN `RATING`.
+        io_parent->tag( `RatingIndicator`
+            )->a( n = `value`
+                  v = |{ lv_value }|
+            )->a( n = `maxValue`
+                  v = |{ round( val = lv_max dec = 0 ) }|
+            )->a( n = `displayOnly`
+                  v = `true` ).
+      WHEN `PROGRESS`.
+        DATA(lv_percent) = COND decfloat34( WHEN lv_max > 0 THEN lv_value * 100 / lv_max ).
+        IF lv_percent > 100.
+          lv_percent = 100.
+        ELSEIF lv_percent < 0.
+          lv_percent = 0.
+        ENDIF.
+        io_parent->tag( `ProgressIndicator`
+            )->a( n = `percentValue`
+                  v = |{ round( val = lv_percent dec = 0 ) }|
+            )->a( n = `displayValue`
+                  v = |{ lv_value } / { lv_max }|
+            )->a( n = `showValue`
+                  v = `true`
+            )->a( n = `state`
+                  v = SWITCH string( state
+                                     WHEN `Success` THEN `Success`
+                                     WHEN `Warning` THEN `Warning`
+                                     WHEN `Error` THEN `Error`
+                                     WHEN `Information` THEN `Information`
+                                     ELSE `None` ) ).
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD render_file_cell.
+
+    DATA(lt_file_arg) = VALUE string_table( ( is_field-name ) ( entity_name ) ).
+    LOOP AT key_fields INTO DATA(lv_file_key).
+      APPEND `${` && lv_file_key && `}` TO lt_file_arg.
+    ENDLOOP.
+    "the file's name where the row has it - else the text Download
+    DATA(lv_file_text) = COND string( WHEN is_field-lob_file_name_field IS NOT INITIAL
+                                      THEN |\{{ is_field-lob_file_name_field }\}|
+                                      ELSE get_text( cs_text-download ) ).
+    io_cells->tag( `Link`
+        )->a( n = `text`
+              v = lv_file_text
+        )->a( n = `press`
+              v = client->_event( val   = cv_event_row_download
+                                  t_arg = lt_file_arg ) ).
+
+  ENDMETHOD.
+
+
+  METHOD download_row_file.
+
+    FIELD-SYMBOLS <lt_file_rows> TYPE STANDARD TABLE.
+    DATA lt_file_keys TYPE ty_t_name_value.
+
+    LOOP AT key_fields INTO DATA(lv_key_field).
+      APPEND VALUE #( name  = lv_key_field
+                      value = client->get_event_arg( sy-tabix + 2 ) ) TO lt_file_keys.
+    ENDLOOP.
+    IF lt_file_keys IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lr_file_rows) = select_by_keys( entity_name = entity_name
+                                         keys        = lt_file_keys ).
+    IF lr_file_rows IS BOUND.
+      ASSIGN lr_file_rows->* TO <lt_file_rows>.
+    ENDIF.
+    "a row only the draft has: its draft
+    IF lr_file_rows IS NOT BOUND OR <lt_file_rows> IS INITIAL.
+      DATA(lr_file_host) = create_host( entity_name = entity_name
+                                        values      = lt_file_keys ).
+      DATA(lr_file_hosts) = create_entity_table( entity_name ).
+      IF lr_file_host IS NOT BOUND OR lr_file_hosts IS NOT BOUND.
+        RETURN.
+      ENDIF.
+      ASSIGN lr_file_hosts->* TO <lt_file_rows>.
+      APPEND INITIAL LINE TO <lt_file_rows> ASSIGNING FIELD-SYMBOL(<ls_file_host>).
+      ASSIGN lr_file_host->* TO FIELD-SYMBOL(<ls_file_key_row>).
+      MOVE-CORRESPONDING <ls_file_key_row> TO <ls_file_host>.
+      lr_file_rows = read_drafts( entity_name = entity_name
+                                  rows        = lr_file_hosts ).
+      IF lr_file_rows IS NOT BOUND.
+        RETURN.
+      ENDIF.
+      ASSIGN lr_file_rows->* TO <lt_file_rows>.
+    ENDIF.
+    READ TABLE <lt_file_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_file_row>).
+    IF sy-subrc = 0.
+      download_file( client    = client
+                     it_fields = it_fields
+                     source    = <ls_file_row> ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD get_default_function_name.
     result = |GetDefaultsFor{ action }|.
   ENDMETHOD.
@@ -3970,6 +4881,123 @@ CLASS /z2ui5/cl_rap_floorplan IMPLEMENTATION.
       IF sy-subrc = 0 AND <lv_target> IS INITIAL.
         TRY.
             <lv_target> = <lv_default>.
+          CATCH cx_root ##NO_HANDLER.
+        ENDTRY.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_iana_time_zone.
+
+    DATA lv_iana TYPE string.
+
+    IF sap_time_zone IS INITIAL.
+      RETURN.
+    ENDIF.
+    "named in the dynamic WHERE only
+    DATA(lv_sap_zone) = CONV string( sap_time_zone ) ##NEEDED.
+    DATA(lv_zone_field) = `TIMEZONEIANACODE`.
+    DATA(lv_zone_view) = `I_TIMEZONEIANACODEMAP`.
+    DATA(lv_zone_where) = `TIMEZONEID = @LV_SAP_ZONE`.
+    TRY.
+        SELECT SINGLE (lv_zone_field) FROM (lv_zone_view)
+          WHERE (lv_zone_where)
+          INTO @lv_iana.
+        IF sy-subrc = 0.
+          result = condense( lv_iana ).
+        ENDIF.
+      CATCH cx_root.
+        CLEAR result.
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD format_in_time_zone.
+
+    DATA lv_stamp TYPE timestampl.
+    DATA lv_zone TYPE timezone.
+
+    IF time_zone IS INITIAL OR val IS INITIAL.
+      RETURN.
+    ENDIF.
+    lv_zone = time_zone.
+    TRY.
+        "a packed time stamp only - UTCLONG converts from 7.54 on
+        IF cl_abap_typedescr=>describe_by_data( val )->type_kind <> cl_abap_typedescr=>typekind_packed.
+          RETURN.
+        ENDIF.
+        lv_stamp = val.
+        DATA(lv_zone_name) = get_iana_time_zone( lv_zone ).
+        IF lv_zone_name IS INITIAL.
+          lv_zone_name = condense( CONV string( lv_zone ) ).
+        ENDIF.
+        result = |{ lv_stamp TIMESTAMP = USER TIMEZONE = lv_zone } ({ lv_zone_name })|.
+      CATCH cx_root.
+        CLEAR result.
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD apply_create_defaults.
+
+    FIELD-SYMBOLS <lt_parents> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_create_default> TYPE any.
+    FIELD-SYMBOLS <lv_create_target> TYPE any.
+    DATA lr_create_defaults TYPE REF TO data.
+
+    IF eml_available( ) = abap_false.
+      RETURN.
+    ENDIF.
+
+    IF context-parent IS NOT INITIAL AND context-association IS NOT INITIAL.
+      "a create by association: the function of the parent, on its instance
+      DATA(lr_parent) = create_host( entity_name = context-parent
+                                     values      = context-parent_keys ).
+      DATA(lr_parents) = create_entity_table( context-parent ).
+      IF lr_parent IS NOT BOUND OR lr_parents IS NOT BOUND.
+        RETURN.
+      ENDIF.
+      ASSIGN lr_parents->* TO <lt_parents>.
+      ASSIGN lr_parent->* TO FIELD-SYMBOL(<ls_parent>).
+      APPEND INITIAL LINE TO <lt_parents> ASSIGNING FIELD-SYMBOL(<ls_parent_line>).
+      MOVE-CORRESPONDING <ls_parent> TO <ls_parent_line>.
+      DATA(lv_cba) = replace( val  = context-association
+                              sub  = `_`
+                              with = `` ).
+      lr_create_defaults = /z2ui5/cl_rap_eml=>read_action_defaults(
+                             entity_name = context-parent
+                             function    = get_default_function_name( lv_cba )
+                             rows        = lr_parents
+                             context     = VALUE #( bdef      = context-bdef
+                                                    root_keys = context-root_keys )
+                             is_draft    = is_draft ).
+    ELSEIF get_capabilities( entity_name = entity_name
+                             context     = context )-is_rap_bo = abap_true.
+      lr_create_defaults = /z2ui5/cl_rap_eml=>read_action_defaults(
+                             entity_name = entity_name
+                             function    = get_default_function_name( `Create` )
+                             context     = context
+                             is_static   = abap_true ).
+    ENDIF.
+    IF lr_create_defaults IS NOT BOUND.
+      RETURN.
+    ENDIF.
+
+    ASSIGN lr_create_defaults->* TO FIELD-SYMBOL(<ls_create_defaults>).
+    DATA(lo_defaults) = CAST cl_abap_structdescr( cl_abap_typedescr=>describe_by_data( <ls_create_defaults> ) ).
+    LOOP AT lo_defaults->components INTO DATA(ls_default_comp).
+      ASSIGN COMPONENT ls_default_comp-name OF STRUCTURE <ls_create_defaults> TO <lv_create_default>.
+      IF sy-subrc <> 0 OR <lv_create_default> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      ASSIGN COMPONENT ls_default_comp-name OF STRUCTURE row TO <lv_create_target>.
+      IF sy-subrc = 0 AND <lv_create_target> IS INITIAL.
+        TRY.
+            <lv_create_target> = <lv_create_default>.
           CATCH cx_root ##NO_HANDLER.
         ENDTRY.
       ENDIF.

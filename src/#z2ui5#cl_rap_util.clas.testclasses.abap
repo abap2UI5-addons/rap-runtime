@@ -27,6 +27,10 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS identification_actions    FOR TESTING RAISING cx_static_check.
     METHODS field_groups_all_entries  FOR TESTING RAISING cx_static_check.
     METHODS facets_on_element         FOR TESTING RAISING cx_static_check.
+    METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
+    METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
+    METHODS contact_semantics         FOR TESTING RAISING cx_static_check.
+    METHODS connected_fields          FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
     METHODS value_help_bindings       FOR TESTING RAISING cx_static_check.
     METHODS chart_entries             FOR TESTING RAISING cx_static_check.
@@ -35,6 +39,12 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS label_fallback            FOR TESTING RAISING cx_static_check.
     METHODS prefix_is_not_a_match     FOR TESTING RAISING cx_static_check.
     METHODS strip_quotes              FOR TESTING RAISING cx_static_check.
+    METHODS field_group_with_url      FOR TESTING RAISING cx_static_check.
+    METHODS safe_url                  FOR TESTING RAISING cx_static_check.
+    METHODS time_zone_semantics       FOR TESTING RAISING cx_static_check.
+    METHODS value_help_alternatives   FOR TESTING RAISING cx_static_check.
+    METHODS value_criticality         FOR TESTING RAISING cx_static_check.
+    METHODS with_action_entries       FOR TESTING RAISING cx_static_check.
     METHODS json_escape               FOR TESTING RAISING cx_static_check.
     METHODS admin_fields              FOR TESTING RAISING cx_static_check.
     METHODS consumption_filter        FOR TESTING RAISING cx_static_check.
@@ -211,6 +221,93 @@ CLASS ltcl_annotations IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD connected_fields.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID`   key = `UI.FIELDGROUP$1$.QUALIFIER`        value = `'OPForm'` )
+      ( element = `AGENCYID`   key = `UI.FIELDGROUP$1$.TYPE`             value = `#AS_CONNECTED_FIELDS` )
+      ( element = `AGENCYID`   key = `UI.FIELDGROUP$1$.VALUEQUALIFIER`   value = `'Connected'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.QUALIFIER`   value = `'Connected'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.GROUPLABEL`  value = `'Both'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.NAME`        value = `'id'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.TEMPLATE`    value = `'{id} / {name}'` )
+      ( element = `AGENCYNAME` key = `UI.CONNECTEDFIELDS$1$.QUALIFIER`   value = `'Connected'` )
+      ( element = `AGENCYNAME` key = `UI.CONNECTEDFIELDS$1$.NAME`        value = `'name'` ) ) ).
+
+    DATA(ls_id) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `Connected`     act = ls_id-field_groups[ 1 ]-value_qualifier ).
+    cl_abap_unit_assert=>assert_equals( exp = `{id} / {name}` act = ls_id-connected_fields[ 1 ]-template ).
+    cl_abap_unit_assert=>assert_equals( exp = `Both`          act = ls_id-connected_fields[ 1 ]-group_label ).
+    cl_abap_unit_assert=>assert_equals( exp = `name`
+                                        act = ms_entity-fields[ name = `AGENCYNAME` ]-connected_fields[ 1 ]-name ).
+
+  ENDMETHOD.
+
+
+  METHOD contact_semantics.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID`   key = `OBJECTMODEL.FOREIGNKEY.ASSOCIATION` value = `'_Contact'` )
+      ( element = `AGENCYID`   key = `UI.LINEITEM$1$.TYPE`                value = `#AS_CONTACT` )
+      ( element = `AGENCYID`   key = `UI.LINEITEM$1$.VALUE`               value = `'_Contact'` )
+      ( element = `AGENCYID`   key = `UI.LINEITEM$1$.POSITION`            value = `10` )
+      ( element = `AGENCYNAME` key = `SEMANTICS.EMAIL.TYPE$1$`            value = `#PREF` )
+      ( element = `AGENCYNAME` key = `UI.DATAPOINT.HIDDEN`                value = `#( UpdateHidden )` ) ) ).
+
+    DATA(ls_id) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `_CONTACT` act = ls_id-foreign_key_assoc ).
+    cl_abap_unit_assert=>assert_equals( exp = `_CONTACT` act = ls_id-line_item_contact ).
+    DATA(ls_name) = ms_entity-fields[ name = `AGENCYNAME` ].
+    cl_abap_unit_assert=>assert_equals( exp = `EMAIL`        act = ls_name-semantics_kind ).
+    cl_abap_unit_assert=>assert_equals( exp = `UPDATEHIDDEN` act = ls_name-datapoint_hidden ).
+
+  ENDMETHOD.
+
+
+  METHOD data_point_visualization.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID` key = `UI.DATAPOINT.QUALIFIER`          value = `'Stars'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.VISUALIZATION`      value = `#RATING` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.TARGETVALUE`        value = `4` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.TITLE`              value = `'Rating'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.MAXIMUMVALUE`       value = `5560.00` )
+      ( element = `AGENCYNAME` key = `UI.DATAPOINT.TARGETVALUEELEMENT` value = `'AgencyId'` ) ) ).
+
+    DATA(ls_field) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `RATING` act = ls_field-datapoint_visualization ).
+    cl_abap_unit_assert=>assert_equals( exp = `4`      act = ls_field-datapoint_target_value ).
+    cl_abap_unit_assert=>assert_equals( exp = `Rating` act = ls_field-datapoint_title ).
+    cl_abap_unit_assert=>assert_equals( exp = `5560.00` act = ls_field-datapoint_max_value ).
+    cl_abap_unit_assert=>assert_equals( exp = `AGENCYID`
+                                        act = ms_entity-fields[ name = `AGENCYNAME` ]-datapoint_target_field ).
+
+  ENDMETHOD.
+
+
+  METHOD facet_preview_hidden.
+
+    apply( it_elements = VALUE #(
+      ( element = `TRAVELID` key = `UI.FACET$1$.ID`              value = `'Head'` )
+      ( element = `TRAVELID` key = `UI.FACET$1$.TYPE`            value = `#COLLECTION` )
+      ( element = `TRAVELID` key = `UI.FACET$1$.PURPOSE`         value = `#HEADER` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.ID`              value = `'Address'` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.PARENTID`        value = `'Head'` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.PURPOSE`         value = `#STANDARD` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.TYPE`            value = `#ADDRESS_REFERENCE` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.ID`              value = `'More'` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.TYPE`            value = `#FIELDGROUP_REFERENCE` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.ISPARTOFPREVIEW` value = `false` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.HIDDEN`          value = `#( IsActiveEntity )` ) ) ).
+
+    cl_abap_unit_assert=>assert_equals( exp = `#HEADER`        act = ms_entity-facets[ 2 ]-purpose ).
+    cl_abap_unit_assert=>assert_equals( exp = abap_false       act = ms_entity-facets[ 2 ]-not_in_preview ).
+    cl_abap_unit_assert=>assert_equals( exp = abap_true        act = ms_entity-facets[ 3 ]-not_in_preview ).
+    cl_abap_unit_assert=>assert_equals( exp = `ISACTIVEENTITY` act = ms_entity-facets[ 3 ]-hidden ).
+
+  ENDMETHOD.
+
+
   METHOD text_element_array.
 
     apply( it_elements = VALUE #(
@@ -343,6 +440,116 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `abc` act = /z2ui5/cl_rap_util=>strip_quotes( ` 'abc' ` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `#HIGH` act = /z2ui5/cl_rap_util=>strip_quotes( `#HIGH` ) ).
     cl_abap_unit_assert=>assert_initial( /z2ui5/cl_rap_util=>strip_quotes( `` ) ).
+
+  ENDMETHOD.
+
+
+  METHOD field_group_with_url.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYNAME` key = `UI.FIELDGROUP$1$.QUALIFIER` value = `'General'` )
+      ( element = `AGENCYNAME` key = `UI.FIELDGROUP$1$.TYPE`      value = `#WITH_URL` )
+      ( element = `AGENCYNAME` key = `UI.FIELDGROUP$1$.URL`       value = `'AdtLink'` ) ) ).
+
+    DATA(ls_field) = field( `AGENCYNAME` ).
+    cl_abap_unit_assert=>assert_equals( exp = `WITH_URL` act = ls_field-field_groups[ 1 ]-type ).
+    cl_abap_unit_assert=>assert_equals( exp = `ADTLINK`  act = ls_field-field_groups[ 1 ]-url ).
+
+  ENDMETHOD.
+
+
+  METHOD value_help_alternatives.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$1$.ENTITY.NAME`    value = `'I_Country'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$1$.LABEL`          value = `'Search by Country'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.ENTITY.NAME`    value = `'I_RegionVH'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.ENTITY.ELEMENT` value = `'Country'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.QUALIFIER`      value = `'RegionSearch'` )
+      ( element = `AGENCYID` key = `CONSUMPTION.VALUEHELPDEFINITION$2$.USEFORVALIDATION` value = `true` ) ) ).
+
+    DATA(ls_field) = field( `AGENCYID` ).
+    cl_abap_unit_assert=>assert_equals( exp = 2                   act = lines( ls_field-value_helps ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `I_COUNTRY`         act = ls_field-value_help-entity_name ).
+    cl_abap_unit_assert=>assert_equals( exp = `Search by Country` act = ls_field-value_help-label ).
+    cl_abap_unit_assert=>assert_equals( exp = `RegionSearch`      act = ls_field-value_helps[ 2 ]-qualifier ).
+    cl_abap_unit_assert=>assert_equals( exp = `COUNTRY`           act = ls_field-value_helps[ 2 ]-element ).
+    cl_abap_unit_assert=>assert_true( ls_field-value_helps[ 2 ]-use_for_validation ).
+    cl_abap_unit_assert=>assert_false( ls_field-value_help-use_for_validation ).
+
+  ENDMETHOD.
+
+
+  METHOD with_action_entries.
+
+    apply( it_elements = VALUE #(
+      ( element = `STATUS` key = `UI.LINEITEM$1$.TYPE`          value = `#WITH_ACTION` )
+      ( element = `STATUS` key = `UI.LINEITEM$1$.DATAACTION`    value = `'changeCriticality'` )
+      ( element = `STATUS` key = `UI.LINEITEM$1$.POSITION`      value = `50` )
+      ( element = `STATUS` key = `UI.FIELDGROUP$1$.QUALIFIER`   value = `'HeaderData'` )
+      ( element = `STATUS` key = `UI.FIELDGROUP$1$.TYPE`        value = `#WITH_ACTION` )
+      ( element = `STATUS` key = `UI.FIELDGROUP$1$.DATAACTION`  value = `'changeCriticality'` )
+      ( element = `STATUS` key = `UI.IDENTIFICATION$1$.TYPE`        value = `#FOR_ACTION` )
+      ( element = `STATUS` key = `UI.IDENTIFICATION$1$.DATAACTION`  value = `'changeCriticality'` )
+      ( element = `STATUS` key = `UI.IDENTIFICATION$1$.DETERMINING` value = `true` ) ) ).
+
+    DATA(ls_field) = field( `STATUS` ).
+    " a #WITH_ACTION entry is a column, not an action
+    cl_abap_unit_assert=>assert_equals( exp = 50                  act = ls_field-line_item_pos ).
+    cl_abap_unit_assert=>assert_equals( exp = `WITH_ACTION`       act = ls_field-line_item_type ).
+    cl_abap_unit_assert=>assert_equals( exp = `CHANGECRITICALITY` act = ls_field-line_item_action ).
+    cl_abap_unit_assert=>assert_equals( exp = `CHANGECRITICALITY` act = ls_field-field_groups[ 1 ]-action ).
+    READ TABLE ms_entity-actions INTO DATA(ls_action) WITH KEY source = `IDENTIFICATION`.
+    cl_abap_unit_assert=>assert_subrc( ).
+    cl_abap_unit_assert=>assert_true( ls_action-determining ).
+
+  ENDMETHOD.
+
+
+  METHOD value_criticality.
+
+    apply( it_elements = VALUE #(
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$1$.VALUE`       value = `'1'` )
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$1$.CRITICALITY` value = `#NEGATIVE` )
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$2$.VALUE`       value = `'3'` )
+      ( element = `STATUSCRIT` key = `UI.VALUECRITICALITY$2$.CRITICALITY` value = `#POSITIVE` ) ) ).
+
+    DATA(lt_values) = field( `STATUSCRIT` )-value_criticality.
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_values ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `1` act = /z2ui5/cl_rap_util=>get_value_criticality( it_values = lt_values
+                                                                                                value     = `1` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `3` act = /z2ui5/cl_rap_util=>get_value_criticality( it_values = lt_values
+                                                                                                value     = ` 3` ) ).
+    cl_abap_unit_assert=>assert_initial( /z2ui5/cl_rap_util=>get_value_criticality( it_values = lt_values
+                                                                                   value     = `2` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `5` act = /z2ui5/cl_rap_util=>criticality_level( `#INFORMATION` ) ).
+
+  ENDMETHOD.
+
+
+  METHOD time_zone_semantics.
+
+    apply( it_elements = VALUE #(
+      ( element = `STATUS`     key = `SEMANTICS.TIMEZONE`          value = `true` )
+      ( element = `TOTALPRICE` key = `SEMANTICS.TIMEZONEREFERENCE` value = `'Status'` ) ) ).
+
+    cl_abap_unit_assert=>assert_true( field( `STATUS` )-is_time_zone ).
+    cl_abap_unit_assert=>assert_equals( exp = `STATUS` act = field( `TOTALPRICE` )-time_zone_ref ).
+
+  ENDMETHOD.
+
+
+  METHOD safe_url.
+
+    cl_abap_unit_assert=>assert_true( /z2ui5/cl_rap_util=>is_safe_url( `https://sap.com` ) ).
+    " the generator links into ADT
+    cl_abap_unit_assert=>assert_true( /z2ui5/cl_rap_util=>is_safe_url( `adt://A4H/sap/bc/adt/ddic/ddl/sources/zi_travel` ) ).
+    cl_abap_unit_assert=>assert_true( /z2ui5/cl_rap_util=>is_safe_url( `/sap/bc/ui2/flp` ) ).
+    cl_abap_unit_assert=>assert_false( /z2ui5/cl_rap_util=>is_safe_url( `` ) ).
+    cl_abap_unit_assert=>assert_false( /z2ui5/cl_rap_util=>is_safe_url( `javascript:alert(1)` ) ).
+    cl_abap_unit_assert=>assert_false( /z2ui5/cl_rap_util=>is_safe_url( ` JavaScript :alert(1)` ) ).
+    cl_abap_unit_assert=>assert_false( /z2ui5/cl_rap_util=>is_safe_url( `data:text/html,x` ) ).
+    cl_abap_unit_assert=>assert_false( /z2ui5/cl_rap_util=>is_safe_url( `VBScript:x` ) ).
 
   ENDMETHOD.
 

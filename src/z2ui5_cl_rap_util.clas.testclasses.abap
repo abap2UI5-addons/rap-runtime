@@ -27,6 +27,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS identification_actions    FOR TESTING RAISING cx_static_check.
     METHODS field_groups_all_entries  FOR TESTING RAISING cx_static_check.
     METHODS facets_on_element         FOR TESTING RAISING cx_static_check.
+    METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
     METHODS value_help_bindings       FOR TESTING RAISING cx_static_check.
     METHODS chart_entries             FOR TESTING RAISING cx_static_check.
@@ -213,6 +214,29 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `Travel`      act = ms_entity-facets[ 2 ]-parent_id ).
     cl_abap_unit_assert=>assert_equals( exp = `General`     act = ms_entity-facets[ 2 ]-target_qualifier ).
     cl_abap_unit_assert=>assert_equals( exp = `_BOOKING`    act = ms_entity-facets[ 3 ]-target_element ).
+
+  ENDMETHOD.
+
+
+  METHOD facet_preview_hidden.
+
+    apply( it_elements = VALUE #(
+      ( element = `TRAVELID` key = `UI.FACET$1$.ID`              value = `'Head'` )
+      ( element = `TRAVELID` key = `UI.FACET$1$.TYPE`            value = `#COLLECTION` )
+      ( element = `TRAVELID` key = `UI.FACET$1$.PURPOSE`         value = `#HEADER` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.ID`              value = `'Address'` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.PARENTID`        value = `'Head'` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.PURPOSE`         value = `#STANDARD` )
+      ( element = `TRAVELID` key = `UI.FACET$2$.TYPE`            value = `#ADDRESS_REFERENCE` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.ID`              value = `'More'` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.TYPE`            value = `#FIELDGROUP_REFERENCE` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.ISPARTOFPREVIEW` value = `false` )
+      ( element = `TRAVELID` key = `UI.FACET$3$.HIDDEN`          value = `#( IsActiveEntity )` ) ) ).
+
+    cl_abap_unit_assert=>assert_equals( exp = `#HEADER`        act = ms_entity-facets[ 2 ]-purpose ).
+    cl_abap_unit_assert=>assert_equals( exp = abap_false       act = ms_entity-facets[ 2 ]-not_in_preview ).
+    cl_abap_unit_assert=>assert_equals( exp = abap_true        act = ms_entity-facets[ 3 ]-not_in_preview ).
+    cl_abap_unit_assert=>assert_equals( exp = `ISACTIVEENTITY` act = ms_entity-facets[ 3 ]-hidden ).
 
   ENDMETHOD.
 

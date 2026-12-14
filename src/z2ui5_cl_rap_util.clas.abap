@@ -335,6 +335,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         purpose          TYPE string,
         "association of a #LINEITEM_REFERENCE facet (added 2026-09)
         target_element   TYPE string,
+        "added 2026-12: @UI.facet.hidden - a path, true or false - and
+        "isPartOfPreview: false, the facet behind the "show more" of its
+        "subsection
+        hidden           TYPE string,
+        not_in_preview   TYPE abap_bool,
       END OF ty_s_facet.
 
     TYPES ty_t_facet TYPE STANDARD TABLE OF ty_s_facet WITH DEFAULT KEY.
@@ -3246,7 +3251,9 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         target_qualifier = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TARGETQUALIFIER` ) )
         position         = to_int( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `POSITION` ) )
         purpose          = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `PURPOSE` ) )
-        target_element   = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TARGETELEMENT` ) ) ) ).
+        target_element   = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `TARGETELEMENT` ) ) )
+        hidden           = hidden_value( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `HIDDEN` ) )
+        not_in_preview   = xsdbool( to_upper( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `ISPARTOFPREVIEW` ) ) CS `FALSE` ) ).
       IF ls_facet-id IS INITIAL.
         ls_facet-id = |FACET_{ lines( ct_facet ) + 1 }|.
       ENDIF.
@@ -3255,6 +3262,18 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       ENDIF.
       APPEND ls_facet TO ct_facet.
     ENDLOOP.
+
+    "a facet of a header collection is header content, whatever its own
+    "purpose says - collections nest, so a few rounds (since 2026-12)
+    DATA ls_parent TYPE ty_s_facet.
+    DO 4 TIMES.
+      LOOP AT ct_facet ASSIGNING FIELD-SYMBOL(<ls_child>) WHERE parent_id IS NOT INITIAL.
+        READ TABLE ct_facet INTO ls_parent WITH KEY id = <ls_child>-parent_id.
+        IF sy-subrc = 0 AND ls_parent-purpose CS `HEADER` AND <ls_child>-purpose NS `HEADER`.
+          <ls_child>-purpose = ls_parent-purpose.
+        ENDIF.
+      ENDLOOP.
+    ENDDO.
 
   ENDMETHOD.
 

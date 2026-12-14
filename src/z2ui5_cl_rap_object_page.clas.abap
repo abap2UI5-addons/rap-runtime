@@ -189,6 +189,10 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         "table - the qualifier of its variant
         variant_kind TYPE string,
         variant      TYPE string,
+        "added 2026-12: @UI.facet.hidden (a path, true or false) and
+        "isPartOfPreview: false - behind the "show more" of its subsection
+        hidden         TYPE string,
+        not_in_preview TYPE abap_bool,
       END OF ty_s_section.
 
     TYPES ty_t_section TYPE STANDARD TABLE OF ty_s_section WITH DEFAULT KEY.
@@ -789,6 +793,62 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         is_section  TYPE ty_s_section
         it_sections TYPE ty_t_section
         client      TYPE REF TO z2ui5_if_client.
+
+    "! whether @UI.facet.hidden hides a section - hidden: #(IsActiveEntity)
+    "! shows it only while the record is edited (added 2026-12)
+    METHODS is_section_hidden
+      IMPORTING
+        is_section    TYPE ty_s_section
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! the subsection of a collection inside a collection: one titled block
+    "! per facet of it, those with isPartOfPreview false behind "show
+    "! more" (added 2026-12)
+    METHODS render_collection_blocks
+      IMPORTING
+        io_sub_section TYPE REF TO z2ui5_cl_ui5_view_builder
+        io_blocks      TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_section     TYPE ty_s_section
+        it_sections    TYPE ty_t_section
+        client         TYPE REF TO z2ui5_if_client.
+
+    "! the facets of a collection, nested collections resolved - what
+    "! render_collection_blocks shows (added 2026-12)
+    METHODS get_collection_facets
+      IMPORTING
+        is_section    TYPE ty_s_section
+        it_sections   TYPE ty_t_section
+      RETURNING
+        VALUE(result) TYPE ty_t_section.
+
+    "! a @UI.dataPoint of the record: its label and its value as a status
+    "! with criticality - in the header (in_header, a large status) and as a
+    "! #DATAPOINT_REFERENCE section (added 2026-12)
+    METHODS render_data_point
+      IMPORTING
+        io_parent TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_field  TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        label     TYPE string OPTIONAL
+        in_header TYPE abap_bool OPTIONAL
+        client    TYPE REF TO z2ui5_if_client.
+
+    "! a #FIELDGROUP_REFERENCE with a targetElement: the field group of the
+    "! record a to-one association leads to, read-only (added 2026-12)
+    METHODS render_association_form
+      IMPORTING
+        io_parent  TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_section TYPE ty_s_section
+        client     TYPE REF TO z2ui5_if_client.
+
+    "! one facet of the header: a data point, a field group or a collection
+    "! of them (added 2026-12)
+    METHODS render_header_facet
+      IMPORTING
+        io_container TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_facet     TYPE z2ui5_cl_rap_util=>ty_s_facet
+        it_facets    TYPE z2ui5_cl_rap_util=>ty_t_facet
+        client       TYPE REF TO z2ui5_if_client.
 
     "! a section of get_custom_sections: its content comes from
     "! z2ui5_if_rap_ext~extend_view at cs_spot-custom_section
@@ -2861,7 +2921,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         id          = ls_facet-id
         title       = ls_facet-label
         field_group = ls_facet-target_qualifier
-        association = ls_facet-target_element ).
+        association = ls_facet-target_element
+        hidden         = ls_facet-hidden
+        not_in_preview = ls_facet-not_in_preview ).
       "a child facet whose collection is not among the facets stands alone
       IF ls_facet-parent_id IS NOT INITIAL AND line_exists( lt_facets[ id = ls_facet-parent_id ] ).
         ls_section-parent_id = ls_facet-parent_id.
@@ -2879,6 +2941,18 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                                                       qualifier = ls_facet-target_qualifier ] ).
           CONTINUE.
         ENDIF.
+      "a data point of the record (since 2026-12)
+      ELSEIF ls_facet-type CS `DATAPOINT`.
+        ls_section-type = `DATAPOINT`.
+        READ TABLE ms_entity-fields INTO DATA(ls_point)
+          WITH KEY datapoint_qualifier = ls_facet-target_qualifier is_hidden = abap_false.
+        IF sy-subrc <> 0 OR ls_facet-target_qualifier IS INITIAL.
+          CONTINUE.
+        ENDIF.
+        IF ls_section-title IS INITIAL.
+          ls_section-title = ls_point-label.
+        ENDIF.
+        CLEAR ls_section-association.
       "a table by a (selection) presentation variant of the child (since
       "2026-12)
       ELSEIF ls_facet-type CS `PRESENTATIONVARIANT`.
@@ -2910,8 +2984,17 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           ENDLOOP.
           IF lv_found = abap_false AND NOT line_exists( ms_entity-path_fields[ source    = `FIELDGROUP`
                                                                                qualifier = ls_facet-target_qualifier ] ).
-            CONTINUE.
+            "the field group of a to-one association's target (since
+            "2026-12)
+            IF ls_section-association IS INITIAL
+              OR get_association_target( ls_section-association ) IS INITIAL.
+              CONTINUE.
+            ENDIF.
+          ELSE.
+            CLEAR ls_section-association.
           ENDIF.
+        ELSE.
+          CLEAR ls_section-association.
         ENDIF.
       ELSE.
         CONTINUE.
@@ -2925,12 +3008,21 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       APPEND ls_section TO result.
     ENDLOOP.
 
-    "a collection without any content left is no section
-    LOOP AT result INTO ls_section WHERE type = `COLLECTION`.
-      IF NOT line_exists( result[ parent_id = ls_section-id ] ).
-        DELETE result WHERE id = ls_section-id.
+    "a collection without any content left is no section - collections
+    "nest, so until none is left empty
+    DATA lv_deleted TYPE abap_bool.
+    DO.
+      lv_deleted = abap_false.
+      LOOP AT result INTO ls_section WHERE type = `COLLECTION`.
+        IF NOT line_exists( result[ parent_id = ls_section-id ] ).
+          DELETE result WHERE id = ls_section-id.
+          lv_deleted = abap_true.
+        ENDIF.
+      ENDLOOP.
+      IF lv_deleted = abap_false.
+        EXIT.
       ENDIF.
-    ENDLOOP.
+    ENDDO.
 
     "without @UI.facet: every field group a section, in order of
     "appearance. With facets only what they name - a field group of the
@@ -3447,91 +3539,267 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     ENDLOOP.
     SORT lt_facets BY position.
 
+    "the facets of a collection are rendered with it (since 2026-12)
     LOOP AT lt_facets INTO ls_facet.
-
-      "a data point facet names its data point - without a qualifier it
-      "would match the first field that has none
-      IF ls_facet-type CS `DATAPOINT` AND ls_facet-target_qualifier IS NOT INITIAL.
-        "the target qualifier names the data point
-        LOOP AT ms_entity-fields INTO DATA(ls_dp)
-          WHERE datapoint_qualifier = ls_facet-target_qualifier AND is_hidden = abap_false.
-          DATA(lv_state) = `None`.
-          IF ls_dp-datapoint_crit_field IS NOT INITIAL.
-            lv_state = get_criticality_state( get_crit_value( ls_dp-datapoint_crit_field ) ).
-          ENDIF.
-          io_container->ele( `VBox`
-              )->a( n = `class`
-                    v = `sapUiMediumMarginEnd sapUiSmallMarginBottom`
-              )->tag( `Label`
-                  )->a( n = `text`
-                        t = COND #( WHEN ls_facet-label IS NOT INITIAL THEN ls_facet-label ELSE ls_dp-label )
-              )->tag( `ObjectStatus`
-                  )->a( n = `text`
-                        t = get_display_text( ls_dp )
-                  )->a( n = `state`
-                        t = lv_state
-                  )->a( n = `class`
-                        v = `sapMObjectStatusLarge` ).
-          EXIT.
-        ENDLOOP.
-
-      ELSEIF ls_facet-type CS `FIELDGROUP` AND ls_facet-target_qualifier IS NOT INITIAL.
-        DATA(lo_block) = io_container->ele( `VBox`
-            )->a( n = `class`
-                  v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
-        IF ls_facet-label IS NOT INITIAL.
-          lo_block->tag( `Title`
-              )->a( n = `text`
-                    t = ls_facet-label
-              )->a( n = `level`
-                    v = `H5` ).
-        ENDIF.
-        DATA(lt_group) = z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ms_entity-fields
-                                                                    qualifier = ls_facet-target_qualifier ).
-        LOOP AT lt_group INTO DATA(ls_field).
-          "the entry of this group: hidden per record, a link (since
-          "2026-12)
-          READ TABLE ls_field-field_groups INTO DATA(ls_header_entry)
-            WITH KEY qualifier = ls_facet-target_qualifier.
-          IF sy-subrc = 0.
-            IF is_hidden_by_annotation( value = ls_header_entry-hidden
-                                        row   = ms_data->* ) = abap_true.
-              CONTINUE.
-            ENDIF.
-            ls_field-entry_type = ls_header_entry-type.
-            ls_field-entry_url = ls_header_entry-url.
-            ls_field-entry_action = ls_header_entry-action.
-          ENDIF.
-          DATA(lo_header_line) = lo_block->ele( `HBox` ).
-          lo_header_line->tag( `Label`
-              )->a( n = `text`
-                    t = |{ ls_field-label }:|
-              )->a( n = `class`
-                    v = `sapUiTinyMarginEnd` ).
-          IF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
-            AND ms_caps-is_rap_bo = abap_true.
-            lo_header_line->tag( `Link`
-                )->a( n = `text`
-                      t = get_display_text( ls_field )
-                )->a( n = `press`
-                      v = client->_event( val = cs_event-action
-                                          arg = ls_field-entry_action ) ).
-          ELSEIF get_entry_url( ls_field ) IS NOT INITIAL.
-            lo_header_line->tag( `Link`
-                )->a( n = `text`
-                      t = get_display_text( ls_field )
-                )->a( n = `href`
-                      t = get_entry_url( ls_field )
-                )->a( n = `target`
-                      v = `_blank` ).
-          ELSE.
-            lo_header_line->tag( `Text`
-                )->a( n = `text`
-                      t = get_display_text( ls_field ) ).
-          ENDIF.
-        ENDLOOP.
+      IF ls_facet-parent_id IS NOT INITIAL AND line_exists( lt_facets[ id = ls_facet-parent_id ] ).
+        CONTINUE.
       ENDIF.
+      render_header_facet( io_container = io_container
+                           is_facet     = ls_facet
+                           it_facets    = lt_facets
+                           client       = client ).
+    ENDLOOP.
 
+  ENDMETHOD.
+
+
+  METHOD render_header_facet.
+
+    "a data point facet names its data point - without a qualifier it
+    "would match the first field that has none
+    IF is_facet-type CS `DATAPOINT` AND is_facet-target_qualifier IS NOT INITIAL.
+      "the target qualifier names the data point
+      LOOP AT ms_entity-fields INTO DATA(ls_dp)
+        WHERE datapoint_qualifier = is_facet-target_qualifier AND is_hidden = abap_false.
+        render_data_point( io_parent = io_container
+                           is_field  = ls_dp
+                           label     = is_facet-label
+                           in_header = abap_true
+                           client    = client ).
+        EXIT.
+      ENDLOOP.
+
+    ELSEIF is_facet-type CS `FIELDGROUP` AND is_facet-target_qualifier IS NOT INITIAL.
+      DATA(lo_block) = io_container->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+      IF is_facet-label IS NOT INITIAL.
+        lo_block->tag( `Title`
+            )->a( n = `text`
+                  t = is_facet-label
+            )->a( n = `level`
+                  v = `H5` ).
+      ENDIF.
+      DATA(lt_group) = z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ms_entity-fields
+                                                                  qualifier = is_facet-target_qualifier ).
+      LOOP AT lt_group INTO DATA(ls_field).
+        "the entry of this group: hidden per record, a link (since
+        "2026-12)
+        READ TABLE ls_field-field_groups INTO DATA(ls_header_entry)
+          WITH KEY qualifier = is_facet-target_qualifier.
+        IF sy-subrc = 0.
+          IF is_hidden_by_annotation( value = ls_header_entry-hidden
+                                      row   = ms_data->* ) = abap_true.
+            CONTINUE.
+          ENDIF.
+          ls_field-entry_type = ls_header_entry-type.
+          ls_field-entry_url = ls_header_entry-url.
+          ls_field-entry_action = ls_header_entry-action.
+        ENDIF.
+        DATA(lo_header_line) = lo_block->ele( `HBox` ).
+        lo_header_line->tag( `Label`
+            )->a( n = `text`
+                  t = |{ ls_field-label }:|
+            )->a( n = `class`
+                  v = `sapUiTinyMarginEnd` ).
+        IF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
+          AND ms_caps-is_rap_bo = abap_true.
+          lo_header_line->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `press`
+                    v = client->_event( val = cs_event-action
+                                        arg = ls_field-entry_action ) ).
+        ELSEIF get_entry_url( ls_field ) IS NOT INITIAL.
+          lo_header_line->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `href`
+                    t = get_entry_url( ls_field )
+              )->a( n = `target`
+                    v = `_blank` ).
+        ELSE.
+          lo_header_line->tag( `Text`
+              )->a( n = `text`
+                    t = get_display_text( ls_field ) ).
+        ENDIF.
+      ENDLOOP.
+
+    "a collection: one block of its facets (since 2026-12)
+    ELSEIF is_facet-type CS `COLLECTION`.
+      DATA(lo_collection) = io_container->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+      IF is_facet-label IS NOT INITIAL.
+        lo_collection->tag( `Title`
+            )->a( n = `text`
+                  t = is_facet-label
+            )->a( n = `level`
+                  v = `H5` ).
+      ENDIF.
+      LOOP AT it_facets INTO DATA(ls_member) WHERE parent_id = is_facet-id.
+        render_header_facet( io_container = lo_collection
+                             is_facet     = ls_member
+                             it_facets    = it_facets
+                             client       = client ).
+      ENDLOOP.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD render_data_point.
+
+    DATA(lv_state) = `None`.
+    IF is_field-datapoint_crit_field IS NOT INITIAL.
+      lv_state = get_criticality_state( get_crit_value( is_field-datapoint_crit_field ) ).
+    ENDIF.
+    DATA(lo_point) = io_parent->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+    lo_point->tag( `Label`
+        )->a( n = `text`
+              t = COND #( WHEN label IS NOT INITIAL THEN label ELSE is_field-label ) ).
+    DATA(lo_status) = lo_point->tag( `ObjectStatus`
+        )->a( n = `text`
+              t = get_display_text( is_field )
+        )->a( n = `state`
+              t = lv_state ).
+    IF in_header = abap_true.
+      lo_status->a( n = `class`
+                    v = `sapMObjectStatusLarge` ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD is_section_hidden.
+
+    IF is_section-hidden IS INITIAL.
+      RETURN.
+    ENDIF.
+    "hidden on the active instance - shown while the record is edited
+    IF is_section-hidden = `ISACTIVEENTITY`.
+      result = xsdbool( mv_editable = abap_false ).
+      RETURN.
+    ENDIF.
+    IF ms_data IS NOT BOUND.
+      result = is_hidden_by_annotation( is_section-hidden ).
+      RETURN.
+    ENDIF.
+    result = is_hidden_by_annotation( value = is_section-hidden
+                                      row   = ms_data->* ).
+
+  ENDMETHOD.
+
+
+  METHOD get_collection_facets.
+
+    LOOP AT it_sections INTO DATA(ls_member) WHERE parent_id = is_section-id.
+      IF is_section_hidden( ls_member ) = abap_true
+        OR ( ls_member-type = `LINEITEM` AND NOT line_exists( mt_child[ section_id = ls_member-id ] ) ).
+        CONTINUE.
+      ENDIF.
+      IF ls_member-type = `COLLECTION`.
+        APPEND LINES OF get_collection_facets( is_section  = ls_member
+                                               it_sections = it_sections ) TO result.
+        CONTINUE.
+      ENDIF.
+      APPEND ls_member TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_collection_blocks.
+
+    DATA lo_more TYPE REF TO z2ui5_cl_ui5_view_builder.
+
+    DATA(lt_members) = get_collection_facets( is_section  = is_section
+                                              it_sections = it_sections ).
+    "without any facet in the preview, all of them are
+    DATA(lv_preview) = xsdbool( line_exists( lt_members[ not_in_preview = abap_false ] ) ).
+
+    LOOP AT lt_members INTO DATA(ls_member).
+      DATA(lo_target) = io_blocks.
+      IF ls_member-not_in_preview = abap_true AND lv_preview = abap_true.
+        IF lo_more IS NOT BOUND.
+          lo_more = io_sub_section->ele( n  = `moreBlocks`
+                                         ns = `uxap` ).
+        ENDIF.
+        lo_target = lo_more.
+      ENDIF.
+      DATA(lo_block) = lo_target->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiSmallMarginBottom` ).
+      IF ls_member-type <> `DATAPOINT`.
+        lo_block->tag( `Title`
+            )->a( n = `text`
+                  t = ls_member-title
+            )->a( n = `level`
+                  v = `H4` ).
+      ENDIF.
+      render_section_content( io_parent  = lo_block
+                              is_section = ls_member
+                              client     = client ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_association_form.
+
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_value> TYPE any.
+
+    DATA(lv_target) = to_upper( get_association_target( is_section-association ) ).
+    READ TABLE ms_entity-associations INTO DATA(ls_assoc) WITH KEY name = to_upper( is_section-association ).
+    "only by its ON condition - the keys of this record say nothing about
+    "the target of an association
+    IF lv_target IS INITIAL OR ms_data IS NOT BOUND OR sy-subrc <> 0 OR ls_assoc-conditions IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_one) = VALUE ty_s_child( association = to_upper( is_section-association )
+                                     entity      = get_child_entity( lv_target )
+                                     read_only   = abap_true ).
+    get_child_filter( EXPORTING is_child  = ls_one
+                      IMPORTING et_values = DATA(lt_values) ).
+    IF lt_values IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lr_rows) = read_child_rows( is_child  = ls_one
+                                     it_values = lt_values ).
+    IF lr_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_rows->* TO <lt_rows>.
+    READ TABLE <lt_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_one>).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_form) = io_parent->ele( n  = `SimpleForm`
+                                     ns = `form`
+        )->a( n = `editable`
+              v = `false`
+        )->a( n = `layout`
+              v = `ResponsiveGridLayout`
+        )->ele( n  = `content`
+                ns = `form` ).
+    LOOP AT z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ls_one-entity-fields
+                                                       qualifier = is_section-field_group ) INTO DATA(ls_field).
+      UNASSIGN <lv_value>.
+      ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_one> TO <lv_value>.
+      IF <lv_value> IS NOT ASSIGNED.
+        CONTINUE.
+      ENDIF.
+      lo_form->tag( `Label`
+          )->a( n = `text`
+                t = ls_field-label ).
+      lo_form->tag( `Text`
+          )->a( n = `text`
+                t = format_value( is_field = ls_field
+                                  val      = <lv_value> ) ).
     ENDLOOP.
 
   ENDMETHOD.
@@ -3741,6 +4009,10 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
   METHOD render_section.
 
+    IF is_section_hidden( is_section ) = abap_true.
+      RETURN.
+    ENDIF.
+
     "a table section whose target no one resolved has nothing to show
     IF ( is_section-type = `LINEITEM` OR is_section-type = `CHANGE_DOCUMENTS` )
       AND NOT line_exists( mt_child[ section_id = is_section-id ] ).
@@ -3758,20 +4030,44 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                                               ns = `uxap` ).
 
     IF is_section-type = `COLLECTION`.
-      "one subsection per facet of the collection, each with its title
+      "one subsection per facet of the collection, each with its title -
+      "the data points one after another share one, a collection in the
+      "collection is a subsection of titled blocks (since 2026-12)
+      DATA lo_point_blocks TYPE REF TO z2ui5_cl_ui5_view_builder.
       LOOP AT it_sections INTO DATA(ls_sub) WHERE parent_id = is_section-id.
-        IF ls_sub-type = `LINEITEM` AND NOT line_exists( mt_child[ section_id = ls_sub-id ] ).
+        IF is_section_hidden( ls_sub ) = abap_true
+          OR ( ls_sub-type = `LINEITEM` AND NOT line_exists( mt_child[ section_id = ls_sub-id ] ) ).
           CONTINUE.
         ENDIF.
-        DATA(lo_sub_blocks) = lo_sub_sections->ele( n  = `ObjectPageSubSection`
-                                                     ns = `uxap`
+        IF ls_sub-type = `DATAPOINT` AND lo_point_blocks IS BOUND.
+          render_section_content( io_parent  = lo_point_blocks
+                                  is_section = ls_sub
+                                  client     = client ).
+          CONTINUE.
+        ENDIF.
+        CLEAR lo_point_blocks.
+        DATA(lo_sub_section) = lo_sub_sections->ele( n  = `ObjectPageSubSection`
+                                                      ns = `uxap`
             )->a( n = `title`
-                  t = ls_sub-title
-            )->ele( n  = `blocks`
-                    ns = `uxap` ).
+                  t = COND #( WHEN ls_sub-type = `DATAPOINT` THEN is_section-title ELSE ls_sub-title )
+            )->a( n = `showTitle`
+                  v = COND #( WHEN ls_sub-type = `DATAPOINT` THEN `false` ELSE `true` ) ).
+        DATA(lo_sub_blocks) = lo_sub_section->ele( n  = `blocks`
+                                                    ns = `uxap` ).
+        IF ls_sub-type = `COLLECTION`.
+          render_collection_blocks( io_sub_section = lo_sub_section
+                                    io_blocks      = lo_sub_blocks
+                                    is_section     = ls_sub
+                                    it_sections    = it_sections
+                                    client         = client ).
+          CONTINUE.
+        ENDIF.
         render_section_content( io_parent  = lo_sub_blocks
                                 is_section = ls_sub
                                 client     = client ).
+        IF ls_sub-type = `DATAPOINT`.
+          lo_point_blocks = lo_sub_blocks.
+        ENDIF.
       ENDLOOP.
       RETURN.
     ENDIF.
@@ -3837,6 +4133,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                             client     = client ).
 
     CASE is_section-type.
+      WHEN `DATAPOINT`.
+        READ TABLE ms_entity-fields INTO DATA(ls_point)
+          WITH KEY datapoint_qualifier = is_section-field_group is_hidden = abap_false.
+        IF sy-subrc = 0.
+          render_data_point( io_parent = io_parent
+                             is_field  = ls_point
+                             label     = is_section-title
+                             client    = client ).
+        ENDIF.
       WHEN `IDENTIFICATION`.
         "the entries of the facet's targetQualifier (field_group), and the
         "MultiInputs of its entries with an association path
@@ -3853,6 +4158,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         render_admin_fields( io_parent = io_parent
                              client    = client ).
       WHEN OTHERS.
+        IF is_section-association IS NOT INITIAL.
+          render_association_form( io_parent  = io_parent
+                                   is_section = is_section
+                                   client     = client ).
+          RETURN.
+        ENDIF.
         render_section_form( io_parent = io_parent
                              iv_group  = is_section-field_group
                              client    = client ).

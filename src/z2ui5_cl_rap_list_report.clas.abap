@@ -2140,6 +2140,11 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
     mv_pending_action = client->get_event_arg( ).
     DATA(lt_offered) = get_line_item_actions( abap_false ).
     APPEND LINES OF get_line_item_actions( abap_true ) TO lt_offered.
+    "the action of a #WITH_ACTION column (since 2026-12)
+    LOOP AT ms_entity-fields INTO DATA(ls_with_column) WHERE line_item_action IS NOT INITIAL.
+      APPEND VALUE #( name  = ls_with_column-line_item_action
+                      label = ls_with_column-line_item_label ) TO lt_offered.
+    ENDLOOP.
     IF NOT line_exists( lt_offered[ name = mv_pending_action ] ).
       CLEAR mv_pending_action.
       RETURN.
@@ -2960,6 +2965,20 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                 v = |\{{ is_col-line_item_url }\}|
           )->a( n = `target`
                 v = `_blank` ).
+
+    "#WITH_ACTION -> a link that runs the action on the row (since 2026-12)
+    ELSEIF is_col-line_item_type = `WITH_ACTION` AND is_col-line_item_action IS NOT INITIAL
+      AND client IS BOUND AND mt_row_key IS NOT INITIAL AND ms_caps-is_rap_bo = abap_true.
+      DATA(lt_with_arg) = VALUE string_table( ( is_col-line_item_action ) ).
+      LOOP AT mt_row_key INTO DATA(lv_with_key).
+        APPEND `${` && lv_with_key && `}` TO lt_with_arg.
+      ENDLOOP.
+      lo_cell->tag( `Link`
+          )->a( n = `text`
+                v = COND string( WHEN lv_has_text = abap_true THEN |\{{ ls_cell-text_element }\} ({ lv_path })| ELSE lv_path )
+          )->a( n = `press`
+                v = client->_event( val   = cs_event-inline_action
+                                    t_arg = lt_with_arg ) ).
 
     "#WITH_NAVIGATION_PATH -> the object page of the associated record
     ELSEIF is_col-line_item_type = `WITH_NAVIGATION_PATH` AND is_col-line_item_target IS NOT INITIAL

@@ -120,6 +120,9 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "field that holds its URL (url, upper case)
         type                TYPE string,
         url                 TYPE string,
+        "added 2026-12: the action a #WITH_ACTION entry runs (dataAction,
+        "upper case)
+        action              TYPE string,
       END OF ty_s_field_group.
 
     TYPES ty_t_field_group TYPE STANDARD TABLE OF ty_s_field_group WITH DEFAULT KEY.
@@ -310,6 +313,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "@UI.valueCriticality: name a value, value its criticality (0-3, 5)
         value_helps               TYPE ty_t_value_help,
         value_criticality         TYPE ty_t_name_value,
+        "added 2026-12: the action of a #WITH_ACTION entry - of the
+        "@UI.fieldGroup / @UI.identification entry shown (set by the
+        "object page, like entry_type) and of the column (@UI.lineItem)
+        entry_action              TYPE string,
+        line_item_action          TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -500,6 +508,9 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "a #FOR_INTENT_BASED_NAVIGATION entry - the parameters (element)
         "the selected rows' fields (local_element) fill
         sem_object_bindings TYPE ty_t_additional_binding,
+        "added 2026-12: determining: true - the object page puts the button
+        "into its footer
+        determining         TYPE abap_bool,
       END OF ty_s_action.
 
     TYPES ty_t_action TYPE STANDARD TABLE OF ty_s_action WITH DEFAULT KEY.
@@ -3061,6 +3072,7 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       cs_field-line_item_label = ls_line_item-label.
       cs_field-line_item_crit_field = ls_line_item-criticality.
       cs_field-line_item_type = ls_line_item-type.
+      cs_field-line_item_action = ls_line_display-action.
       cs_field-line_item_url = to_upper( strip_quotes(
           get_entry_value( it_entries = lt_entries idx = lv_idx prop = `URL` ) ) ).
       cs_field-line_item_target = to_upper( strip_quotes(
@@ -3302,6 +3314,7 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       ls_action-invocation_grouping = to_upper( replace( val = lv_grouping sub = `#` with = `` ) ).
       DATA(lv_crit) = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `CRITICALITY` ) ).
       ls_action-criticality = to_upper( replace( val = lv_crit sub = `#` with = `` ) ).
+      ls_action-determining = is_true( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `DETERMINING` ) ).
       "a navigation: named after its target, never the name of an action
       IF lv_type CS `FOR_INTENT_BASED_NAVIGATION`.
         ls_action-semantic_object = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `SEMANTICOBJECT` ) ).
@@ -6467,6 +6480,9 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     cs_entry-url = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
                                                             idx        = idx
                                                             prop       = `URL` ) ) ).
+    cs_entry-action = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
+                                                               idx        = idx
+                                                               prop       = `DATAACTION` ) ) ).
 
   ENDMETHOD.
 

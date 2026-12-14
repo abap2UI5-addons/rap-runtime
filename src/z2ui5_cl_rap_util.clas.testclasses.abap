@@ -40,6 +40,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS time_zone_semantics       FOR TESTING RAISING cx_static_check.
     METHODS value_help_alternatives   FOR TESTING RAISING cx_static_check.
     METHODS value_criticality         FOR TESTING RAISING cx_static_check.
+    METHODS with_action_entries       FOR TESTING RAISING cx_static_check.
     METHODS json_escape               FOR TESTING RAISING cx_static_check.
     METHODS admin_fields              FOR TESTING RAISING cx_static_check.
     METHODS consumption_filter        FOR TESTING RAISING cx_static_check.
@@ -384,6 +385,32 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `COUNTRY`           act = ls_field-value_helps[ 2 ]-element ).
     cl_abap_unit_assert=>assert_true( ls_field-value_helps[ 2 ]-use_for_validation ).
     cl_abap_unit_assert=>assert_false( ls_field-value_help-use_for_validation ).
+
+  ENDMETHOD.
+
+
+  METHOD with_action_entries.
+
+    apply( it_elements = VALUE #(
+      ( element = `STATUS` key = `UI.LINEITEM$1$.TYPE`          value = `#WITH_ACTION` )
+      ( element = `STATUS` key = `UI.LINEITEM$1$.DATAACTION`    value = `'changeCriticality'` )
+      ( element = `STATUS` key = `UI.LINEITEM$1$.POSITION`      value = `50` )
+      ( element = `STATUS` key = `UI.FIELDGROUP$1$.QUALIFIER`   value = `'HeaderData'` )
+      ( element = `STATUS` key = `UI.FIELDGROUP$1$.TYPE`        value = `#WITH_ACTION` )
+      ( element = `STATUS` key = `UI.FIELDGROUP$1$.DATAACTION`  value = `'changeCriticality'` )
+      ( element = `STATUS` key = `UI.IDENTIFICATION$1$.TYPE`        value = `#FOR_ACTION` )
+      ( element = `STATUS` key = `UI.IDENTIFICATION$1$.DATAACTION`  value = `'changeCriticality'` )
+      ( element = `STATUS` key = `UI.IDENTIFICATION$1$.DETERMINING` value = `true` ) ) ).
+
+    DATA(ls_field) = field( `STATUS` ).
+    " a #WITH_ACTION entry is a column, not an action
+    cl_abap_unit_assert=>assert_equals( exp = 50                  act = ls_field-line_item_pos ).
+    cl_abap_unit_assert=>assert_equals( exp = `WITH_ACTION`       act = ls_field-line_item_type ).
+    cl_abap_unit_assert=>assert_equals( exp = `CHANGECRITICALITY` act = ls_field-line_item_action ).
+    cl_abap_unit_assert=>assert_equals( exp = `CHANGECRITICALITY` act = ls_field-field_groups[ 1 ]-action ).
+    READ TABLE ms_entity-actions INTO DATA(ls_action) WITH KEY source = `IDENTIFICATION`.
+    cl_abap_unit_assert=>assert_subrc( ).
+    cl_abap_unit_assert=>assert_true( ls_action-determining ).
 
   ENDMETHOD.
 

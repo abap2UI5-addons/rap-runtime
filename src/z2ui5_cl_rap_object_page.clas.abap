@@ -354,6 +354,19 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
 
     "! the actions run on the draft the page edits, not on the active
     "! record (since 2026-12)
+    "! the determining actions (@UI.identification, determining: true) -
+    "! the buttons of the footer, in display mode and in a draft (since
+    "! 2026-12)
+    METHODS get_footer_actions
+      RETURNING
+        VALUE(result) TYPE z2ui5_cl_rap_util=>ty_t_action.
+
+    "! the footer of the page: the determining actions (since 2026-12)
+    METHODS render_footer
+      IMPORTING
+        io_op  TYPE REF TO z2ui5_cl_ui5_view_builder
+        client TYPE REF TO z2ui5_if_client.
+
     METHODS is_action_in_draft
       RETURNING
         VALUE(result) TYPE abap_bool.
@@ -2480,6 +2493,22 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       WHERE ( source = `IDENTIFICATION` OR source = `FIELDGROUP` ) AND semantic_object IS INITIAL.
       APPEND ls_action TO result.
     ENDLOOP.
+    "the actions of #WITH_ACTION entries - a field's link runs them (since
+    "2026-12)
+    LOOP AT ms_entity-fields INTO DATA(ls_with_field).
+      DATA(lt_with_entries) = ls_with_field-field_groups.
+      APPEND LINES OF ls_with_field-identifications TO lt_with_entries.
+      LOOP AT lt_with_entries INTO DATA(ls_with_entry)
+        WHERE type = `WITH_ACTION` AND action IS NOT INITIAL.
+        IF NOT line_exists( result[ name = ls_with_entry-action ] ).
+          APPEND VALUE #( name   = ls_with_entry-action
+                          label  = COND #( WHEN ls_with_entry-label IS NOT INITIAL
+                                           THEN ls_with_entry-label
+                                           ELSE ls_with_entry-action )
+                          source = `WITH_ACTION` ) TO result.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -2906,6 +2935,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_hidden = ls_ident-hidden.
         ls_field-entry_type = ls_ident-type.
         ls_field-entry_url = ls_ident-url.
+        ls_field-entry_action = ls_ident-action.
       ENDIF.
       IF ms_data IS BOUND AND is_hidden_by_annotation( value = ls_field-entry_hidden
                                                        row   = ms_data->* ) = abap_true.
@@ -3074,6 +3104,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                     )->a( n = `upperCaseAnchorBar`
                           v = `false` ).
 
+    "a footer with the determining actions - set before the page has
+    "children (since 2026-12)
+    IF get_footer_actions( ) IS NOT INITIAL.
+      lo_op->a( n = `showFooter`
+                v = `true` ).
+    ENDIF.
+
     render_header_title( io_op  = lo_op
                          client = client ).
 
@@ -3082,6 +3119,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
     render_sections( io_op  = lo_op
                      client = client ).
+
+    render_footer( io_op  = lo_op
+                   client = client ).
 
     client->view_display( lo_view->stringify( ) ).
 
@@ -3162,7 +3202,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
     LOOP AT ms_entity-actions INTO DATA(ls_action)
-      WHERE source = `IDENTIFICATION` AND semantic_object IS INITIAL AND qualifier IS INITIAL.
+      WHERE source = `IDENTIFICATION` AND semantic_object IS INITIAL AND qualifier IS INITIAL
+        AND determining = abap_false.
       APPEND ls_action TO lt_header_actions.
     ENDLOOP.
     LOOP AT ms_entity-action_groups INTO DATA(ls_group)
@@ -3176,6 +3217,41 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                            event        = cs_event-action
                            row          = ms_data->*
                            disabled     = get_disabled_actions( lt_header_actions ) ).
+
+  ENDMETHOD.
+
+
+  METHOD get_footer_actions.
+
+    IF ms_caps-is_rap_bo = abap_false OR mv_is_create = abap_true
+      OR ( mv_editable = abap_true AND is_action_in_draft( ) = abap_false ).
+      RETURN.
+    ENDIF.
+    LOOP AT ms_entity-actions INTO DATA(ls_footer_action)
+      WHERE source = `IDENTIFICATION` AND determining = abap_true
+        AND semantic_object IS INITIAL AND qualifier IS INITIAL.
+      APPEND ls_footer_action TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_footer.
+
+    DATA(lt_footer_actions) = get_footer_actions( ).
+    IF lt_footer_actions IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lo_footer_bar) = io_op->ele( n  = `footer`
+                                       ns = `uxap`
+        )->ele( `OverflowToolbar` ).
+    lo_footer_bar->tag( `ToolbarSpacer` ).
+    render_action_buttons( io_container = lo_footer_bar
+                           it_actions   = lt_footer_actions
+                           client       = client
+                           event        = cs_event-action
+                           row          = ms_data->*
+                           disabled     = get_disabled_actions( lt_footer_actions ) ).
 
   ENDMETHOD.
 
@@ -3358,6 +3434,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
             ENDIF.
             ls_field-entry_type = ls_header_entry-type.
             ls_field-entry_url = ls_header_entry-url.
+            ls_field-entry_action = ls_header_entry-action.
           ENDIF.
           DATA(lo_header_line) = lo_block->ele( `HBox` ).
           lo_header_line->tag( `Label`
@@ -3365,7 +3442,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                     t = |{ ls_field-label }:|
               )->a( n = `class`
                     v = `sapUiTinyMarginEnd` ).
-          IF get_entry_url( ls_field ) IS NOT INITIAL.
+          IF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
+            AND ms_caps-is_rap_bo = abap_true.
+            lo_header_line->tag( `Link`
+                )->a( n = `text`
+                      t = get_display_text( ls_field )
+                )->a( n = `press`
+                      v = client->_event( val = cs_event-action
+                                          arg = ls_field-entry_action ) ).
+          ELSEIF get_entry_url( ls_field ) IS NOT INITIAL.
             lo_header_line->tag( `Link`
                 )->a( n = `text`
                       t = get_display_text( ls_field )
@@ -3776,6 +3861,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_hidden = ls_group-hidden.
         ls_field-entry_type = ls_group-type.
         ls_field-entry_url = ls_group-url.
+        ls_field-entry_action = ls_group-action.
         IF is_hidden_by_annotation( value = ls_field-entry_hidden
                                     row   = ms_data->* ) = abap_true.
           CONTINUE.
@@ -3915,6 +4001,16 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                              value        = <field>
                              record       = ms_data->*
                              editable     = abap_false ).
+
+        "#WITH_ACTION -> a link that runs the action (since 2026-12)
+        ELSEIF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
+          AND ms_caps-is_rap_bo = abap_true.
+          lo_form->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `press`
+                    v = client->_event( val = cs_event-action
+                                        arg = ls_field-entry_action ) ).
 
         "#WITH_URL -> a link to the URL in another field (since 2026-12)
         ELSEIF get_entry_url( ls_field ) IS NOT INITIAL.

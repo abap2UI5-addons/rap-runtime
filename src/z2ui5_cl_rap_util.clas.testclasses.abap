@@ -308,13 +308,18 @@ CLASS ltcl_annotations IMPLEMENTATION.
       ( key = `UI.CHART$1$.QUALIFIER`   value = `'bullet'` )
       ( key = `UI.CHART$1$.CHARTTYPE`   value = `#BULLET` )
       ( key = `UI.CHART$1$.DESCRIPTION` value = `'A micro chart'` )
-      ( key = `UI.CHART$1$.MEASURES$1$` value = `'AgencyId'` ) ) ).
+      ( key = `UI.CHART$1$.MEASURES$1$` value = `'AgencyId'` )
+      ( key = `UI.CHART$1$.ACTIONS$1$.TYPE`       value = `#FOR_ACTION` )
+      ( key = `UI.CHART$1$.ACTIONS$1$.DATAACTION` value = `'updateChart'` )
+      ( key = `UI.CHART$1$.ACTIONS$1$.LABEL`      value = `'Action at Chart'` ) ) ).
 
     DATA(ls_field) = ms_entity-fields[ name = `AGENCYID` ].
     cl_abap_unit_assert=>assert_equals( exp = `AGENCYNAME` act = ls_field-datapoint_forecast_field ).
     cl_abap_unit_assert=>assert_equals( exp = `0`          act = ls_field-datapoint_min_value ).
     cl_abap_unit_assert=>assert_equals( exp = `TOL_LOW`    act = ls_field-crit_calc-tolerance_low_field ).
     cl_abap_unit_assert=>assert_equals( exp = `A micro chart` act = ms_entity-charts[ 1 ]-description ).
+    cl_abap_unit_assert=>assert_equals( exp = `UPDATECHART`     act = ms_entity-charts[ 1 ]-actions[ 1 ]-name ).
+    cl_abap_unit_assert=>assert_equals( exp = `Action at Chart` act = ms_entity-charts[ 1 ]-actions[ 1 ]-label ).
 
     DATA(ls_calc) = z2ui5_cl_rap_util=>resolve_crit_calc( is_calc = ls_field-crit_calc
                                                          row     = VALUE ty_s_row( tol_low  = 10

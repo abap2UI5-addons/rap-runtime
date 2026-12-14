@@ -603,6 +603,8 @@ CLASS z2ui5_cl_rap_util DEFINITION
         measures   TYPE string_table,
         "added 2026-12: its description - a micro chart's subtitle
         description TYPE string,
+        "added 2026-12: its #FOR_ACTION actions - buttons at the chart
+        actions     TYPE ty_t_action,
       END OF ty_s_chart.
 
     TYPES ty_t_chart TYPE STANDARD TABLE OF ty_s_chart WITH DEFAULT KEY.
@@ -3805,6 +3807,37 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         chart_type = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `CHARTTYPE` ) )
         description = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_idx prop = `DESCRIPTION` ) ) ).
       "DIMENSIONS$1$ / MEASURES$1$ - or the non-array DIMENSIONS / MEASURES
+      "ACTIONS$n$ - or the non-array ACTIONS (since 2026-12)
+      DO 20 TIMES.
+        DATA(lv_action_prop) = COND string( WHEN sy-index = 1
+                                              AND get_entry_value( it_entries = lt_entries
+                                                                   idx        = lv_idx
+                                                                   prop       = `ACTIONS.DATAACTION` ) IS NOT INITIAL
+                                            THEN `ACTIONS.`
+                                            ELSE |ACTIONS${ sy-index }$.| ).
+        DATA(lv_data_action) = to_upper( strip_quotes( get_entry_value( it_entries = lt_entries
+                                                                         idx        = lv_idx
+                                                                         prop       = lv_action_prop && `DATAACTION` ) ) ).
+        IF lv_data_action IS INITIAL.
+          EXIT.
+        ENDIF.
+        IF get_entry_value( it_entries = lt_entries idx = lv_idx prop = lv_action_prop && `TYPE` ) NS `FOR_ACTION`
+          AND get_entry_value( it_entries = lt_entries idx = lv_idx prop = lv_action_prop && `TYPE` ) IS NOT INITIAL.
+          CONTINUE.
+        ENDIF.
+        APPEND VALUE #( name     = lv_data_action
+                        label    = strip_quotes( get_entry_value( it_entries = lt_entries
+                                                                  idx        = lv_idx
+                                                                  prop       = lv_action_prop && `LABEL` ) )
+                        position = sy-index
+                        source   = `CHART` ) TO ls_chart-actions.
+        IF lv_action_prop = `ACTIONS.`.
+          EXIT.
+        ENDIF.
+      ENDDO.
+      LOOP AT ls_chart-actions ASSIGNING FIELD-SYMBOL(<ls_chart_action>) WHERE label IS INITIAL.
+        <ls_chart_action>-label = <ls_chart_action>-name.
+      ENDLOOP.
       LOOP AT lt_entries INTO DATA(ls_part) WHERE idx = lv_idx.
         IF ls_part-prop CP `DIMENSIONS*`.
           APPEND to_upper( strip_quotes( ls_part-value ) ) TO ls_chart-dimensions.

@@ -81,6 +81,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         "added 2026-11: the answer to "discard your changes?" on Cancel
         "without draft
         cancel_decision   TYPE string VALUE `CANCEL_DECISION`,
+        "added 2026-12: an action of a chart of an association - args the
+        "association, the chart's qualifier and the action
+        chart_action      TYPE string VALUE `CHART_ACTION`,
       END OF cs_event.
 
     " the columns of a row of a child table beside the entity's own (added
@@ -303,6 +306,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
     "! parameter dialog - empty for an action of this record (added
     "! 2026-10, third round)
     DATA mv_pending_child TYPE string.
+    "! the association of the chart of the action waiting for its
+    "! parameter dialog (added 2026-12)
+    DATA mv_pending_chart TYPE string.
     "! reload_data found no record (and no draft) by the keys, or the read
     "! failed (mv_read_error) - added 2026-11; a redefined reload_data
     "! that does not call it leaves it false
@@ -480,6 +486,28 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
       IMPORTING
         client TYPE REF TO z2ui5_if_client
         param  TYPE REF TO data OPTIONAL.
+
+    "! an action of a chart of an association (cs_event-chart_action) on
+    "! the chart's rows - its parameter first (added 2026-12)
+    METHODS on_chart_action
+      IMPORTING
+        client TYPE REF TO z2ui5_if_client.
+
+    "! run the pending action of the chart of mv_pending_chart on its rows
+    "! (added 2026-12)
+    METHODS execute_chart_action
+      IMPORTING
+        client TYPE REF TO z2ui5_if_client
+        param  TYPE REF TO data OPTIONAL.
+
+    "! the entity of the association a chart shows and its rows - er_rows
+    "! initial when it has none (added 2026-12)
+    METHODS read_chart_rows
+      IMPORTING
+        association TYPE string
+      EXPORTING
+        es_entity   TYPE z2ui5_cl_rap_util=>ty_s_entity_info
+        er_rows     TYPE REF TO data.
 
     "! the buttons of it_actions, by position (get_action_entries): a
     "! button per action, its criticality its type, and a MenuButton per
@@ -1727,6 +1755,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF client->check_on_event( cs_event-chart_action ).
+      on_chart_action( client ).
+      RETURN.
+    ENDIF.
+
     "returning from a called app or a restored bookmark: check_on_init( ) is
     "false here and the browser still shows the OTHER app's view, so the view
     "has to be built again - a model push would reach nothing
@@ -1766,13 +1799,16 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
             IF lo_dialog->was_confirmed( ) AND mv_pending_child IS NOT INITIAL.
               execute_child_action( client = client
                                     param  = lo_dialog->result( ) ).
+            ELSEIF lo_dialog->was_confirmed( ) AND mv_pending_chart IS NOT INITIAL.
+              execute_chart_action( client = client
+                                    param  = lo_dialog->result( ) ).
             ELSEIF lo_dialog->was_confirmed( ).
               execute_action( client = client
                               param  = lo_dialog->result( ) ).
             ENDIF.
           CATCH cx_root ##NO_HANDLER.
         ENDTRY.
-        CLEAR: mv_pending_action, mv_pending_child.
+        CLEAR: mv_pending_action, mv_pending_child, mv_pending_chart.
         "the action created a record - its object page is on its way
         IF mv_opened_created = abap_true.
           CLEAR mv_opened_created.
@@ -2620,7 +2656,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
     "only an action this page offers, whatever the event names
     mv_pending_action = client->get_event_arg( ).
-    CLEAR mv_pending_child.
+    CLEAR: mv_pending_child, mv_pending_chart.
     DATA(lt_actions) = get_record_actions( ).
     READ TABLE lt_actions INTO DATA(ls_action) WITH KEY name = mv_pending_action.
     IF sy-subrc <> 0.
@@ -2685,6 +2721,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                                            THEN ls_with_entry-label
                                            ELSE ls_with_entry-action )
                           source = `WITH_ACTION` ) TO result.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+
+    "the actions of the record's own charts (since 2026-12)
+    LOOP AT ms_entity-charts INTO DATA(ls_own_chart).
+      LOOP AT ls_own_chart-actions INTO DATA(ls_chart_action).
+        IF NOT line_exists( result[ name = ls_chart_action-name ] ).
+          APPEND ls_chart_action TO result.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
@@ -2841,6 +2886,132 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
     render_page( client ).
+
+  ENDMETHOD.
+
+
+  METHOD on_chart_action.
+
+    DATA ls_chart_entity TYPE z2ui5_cl_rap_util=>ty_s_entity_info.
+
+    "arg 1 the association, arg 2 the chart's qualifier, arg 3 the action -
+    "one the chart offers
+    DATA(lv_association) = to_upper( client->get_event_arg( ) ).
+    DATA lr_rows TYPE REF TO data.
+    read_chart_rows( EXPORTING association = lv_association
+                     IMPORTING es_entity   = ls_chart_entity
+                               er_rows     = lr_rows ).
+    READ TABLE ls_chart_entity-charts INTO DATA(ls_chart) WITH KEY qualifier = client->get_event_arg( 2 ).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    READ TABLE ls_chart-actions INTO DATA(ls_action) WITH KEY name = client->get_event_arg( 3 ).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    mv_pending_action = ls_action-name.
+    mv_pending_chart = lv_association.
+    CLEAR mv_pending_child.
+
+    DATA(ls_context) = get_child_context( lv_association ).
+    CLEAR: ls_context-association, ls_context-parent_fields.
+    IF lacks_action_rows( entity_name = ls_chart_entity-name
+                          action      = mv_pending_action
+                          context     = ls_context
+                          rows        = lr_rows ) = abap_true.
+      CLEAR: mv_pending_action, mv_pending_chart.
+      show_messages( client   = client
+                     messages = VALUE #( ( get_text( cs_text-no_selection ) ) ) ).
+      RETURN.
+    ENDIF.
+
+    DATA(lr_param) = create_action_parameter( entity_name = ls_chart_entity-name
+                                              action      = mv_pending_action
+                                              context     = ls_context ).
+    IF lr_param IS BOUND.
+      ASSIGN lr_param->* TO FIELD-SYMBOL(<ls_param>).
+      apply_action_defaults( EXPORTING entity_name = ls_chart_entity-name
+                                       action      = mv_pending_action
+                                       rows        = lr_rows
+                                       context     = ls_context
+                                       is_draft    = mv_draft
+                             CHANGING  param       = <ls_param> ).
+      call_action_dialog( client = client
+                          param  = <ls_param>
+                          title  = ls_action-label ).
+      RETURN.
+    ENDIF.
+
+    execute_chart_action( client ).
+    CLEAR: mv_pending_action, mv_pending_chart.
+    IF mv_opened_created = abap_true.
+      CLEAR mv_opened_created.
+      RETURN.
+    ENDIF.
+    render_page( client ).
+
+  ENDMETHOD.
+
+
+  METHOD execute_chart_action.
+
+    DATA ls_chart_entity TYPE z2ui5_cl_rap_util=>ty_s_entity_info.
+
+    DATA lr_rows TYPE REF TO data.
+    read_chart_rows( EXPORTING association = mv_pending_chart
+                     IMPORTING es_entity   = ls_chart_entity
+                               er_rows     = lr_rows ).
+    IF ls_chart_entity-name IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_context) = get_child_context( mv_pending_chart ).
+    CLEAR: ls_context-association, ls_context-parent_fields.
+    DATA(ls_result) = run_action( entity_name = ls_chart_entity-name
+                                  action      = mv_pending_action
+                                  rows        = lr_rows
+                                  param       = param
+                                  context     = ls_context ).
+    reload_data( ).
+    ms_data_backup->* = ms_data->*.
+    load_child_rows( ).
+    IF ls_result-success = abap_true.
+      mv_saved = abap_true.
+      IF ls_result-keys IS NOT INITIAL.
+        open_created( client      = client
+                      entity_name = ls_chart_entity-name
+                      keys        = ls_result-keys
+                      context     = ls_context ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    show_action_result( client    = client
+                        is_result = ls_result
+                        fields    = ms_entity-fields ).
+
+  ENDMETHOD.
+
+
+  METHOD read_chart_rows.
+
+    CLEAR: es_entity, er_rows.
+    IF association IS INITIAL OR ms_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    DATA(lv_target) = to_upper( get_association_target( association ) ).
+    IF lv_target IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_rows_child) = VALUE ty_s_child( association = to_upper( association )
+                                            entity      = get_child_entity( lv_target )
+                                            read_only   = abap_true ).
+    es_entity = ls_rows_child-entity.
+    get_child_filter( EXPORTING is_child  = ls_rows_child
+                      IMPORTING et_values = DATA(lt_values) ).
+    IF lt_values IS INITIAL.
+      RETURN.
+    ENDIF.
+    er_rows = read_child_rows( is_child  = ls_rows_child
+                               it_values = lt_values ).
 
   ENDMETHOD.
 
@@ -4038,21 +4209,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     IF association IS INITIAL.
       ls_chart_entity = ms_entity.
     ELSE.
-      DATA(lv_target) = to_upper( get_association_target( association ) ).
-      IF lv_target IS INITIAL.
-        RETURN.
-      ENDIF.
-      DATA(ls_rows_child) = VALUE ty_s_child( association = to_upper( association )
-                                              entity      = get_child_entity( lv_target )
-                                              read_only   = abap_true ).
-      ls_chart_entity = ls_rows_child-entity.
-      get_child_filter( EXPORTING is_child  = ls_rows_child
-                        IMPORTING et_values = DATA(lt_values) ).
-      IF lt_values IS INITIAL.
-        RETURN.
-      ENDIF.
-      lr_rows = read_child_rows( is_child  = ls_rows_child
-                                 it_values = lt_values ).
+      read_chart_rows( EXPORTING association = association
+                       IMPORTING es_entity   = ls_chart_entity
+                                 er_rows     = lr_rows ).
       IF lr_rows IS NOT BOUND.
         RETURN.
       ENDIF.
@@ -4073,7 +4232,31 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         )->a( n = `width`
               v = COND #( WHEN in_header = abap_true THEN `14rem` ELSE `100%` ) ).
     DATA(lv_chart_title) = COND string( WHEN label IS NOT INITIAL THEN label ELSE ls_chart-title ).
-    IF lv_chart_title IS NOT INITIAL.
+    "the chart's actions beside its title (since 2026-12) - of its own
+    "record the actions of the page, of an association its own event
+    IF ls_chart-actions IS NOT INITIAL AND ms_caps-is_rap_bo = abap_true AND mv_editable = abap_false.
+      DATA(lo_chart_bar) = lo_chart->ele( `OverflowToolbar`
+          )->a( n = `style`
+                v = `Clear` ).
+      lo_chart_bar->tag( `Title`
+          )->a( n = `text`
+                t = lv_chart_title
+          )->a( n = `level`
+                v = `H5` ).
+      lo_chart_bar->tag( `ToolbarSpacer` ).
+      IF association IS INITIAL.
+        render_action_buttons( io_container = lo_chart_bar
+                               it_actions   = ls_chart-actions
+                               client       = client
+                               event        = cs_event-action ).
+      ELSE.
+        render_action_buttons( io_container = lo_chart_bar
+                               it_actions   = ls_chart-actions
+                               client       = client
+                               event        = cs_event-chart_action
+                               args_before  = VALUE #( ( to_upper( association ) ) ( ls_chart-qualifier ) ) ).
+      ENDIF.
+    ELSEIF lv_chart_title IS NOT INITIAL.
       lo_chart->tag( `Title`
           )->a( n = `text`
                 t = lv_chart_title

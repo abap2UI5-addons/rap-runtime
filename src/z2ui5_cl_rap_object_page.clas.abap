@@ -343,6 +343,29 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         io_actions TYPE REF TO z2ui5_cl_ui5_view_builder
         client     TYPE REF TO z2ui5_if_client.
 
+    "! the header's actions of the record (@UI.identification #FOR_ACTION,
+    "! unqualified) - in display mode, and in edit mode while a draft is
+    "! edited: an action of a draft business object may be one that only a
+    "! draft allows (since 2026-12)
+    METHODS render_record_actions
+      IMPORTING
+        io_actions TYPE REF TO z2ui5_cl_ui5_view_builder
+        client     TYPE REF TO z2ui5_if_client.
+
+    "! the actions run on the draft the page edits, not on the active
+    "! record (since 2026-12)
+    METHODS is_action_in_draft
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! the page works in the draft of the page that opened it
+    "! (ty_s_rap_context-in_draft): Save, Cancel and Back write what is
+    "! left into the draft and return there - neither Activate nor
+    "! Discard, which are the root page's (since 2026-12)
+    METHODS leave_embedded_draft
+      IMPORTING
+        client TYPE REF TO z2ui5_if_client.
+
     "! key attributes + data points
     METHODS render_header_content
       IMPORTING
@@ -1125,6 +1148,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF client->check_on_event( cs_event-back ) AND ms_context-in_draft = abap_true.
+      leave_embedded_draft( client ).
+      RETURN.
+    ENDIF.
+
     IF client->check_on_event( cs_event-back ).
       "leaving a draft: keep it (the page reads it back next time) or
       "discard it - the user decides (since 2026-10, third round)
@@ -1230,6 +1258,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF client->check_on_event( cs_event-cancel ) AND ms_context-in_draft = abap_true.
+      "the draft is the root page's - nothing is discarded here
+      mv_saved = abap_true.
+      client->nav_app_leave( ).
+      RETURN.
+    ENDIF.
+
     IF client->check_on_event( cs_event-cancel ).
       "changes only on the page (no draft holds them) are lost - the user
       "decides first (since 2026-11)
@@ -1265,6 +1300,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       DATA(lv_since_utc) = utclong_current( ).
       DATA(lv_saved) = COND abap_bool( WHEN mv_draft = abap_true THEN save_draft( client )
                                        ELSE save_data( client ) ).
+      "in the draft of the calling page: it activates, this one returns
+      IF lv_saved = abap_true AND ms_context-in_draft = abap_true.
+        mv_saved = abap_true.
+        client->nav_app_leave( ).
+        RETURN.
+      ENDIF.
       IF lv_saved = abap_true.
         "what the business object reported on the save (Travel 4711
         "created, a warning) - shown with the saved message, as Fiori does
@@ -1502,8 +1543,19 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDIF.
       "a child record may have changed - in edit mode the rows on the
-      "page hold the changes not written yet
-      IF mv_editable = abap_false.
+      "page hold the changes not written yet; in a draft every change is
+      "in the draft already, and a child page may have changed it - read
+      "back with what its determinations did (since 2026-12)
+      IF is_action_in_draft( ) = abap_true.
+        DATA(lr_back_draft) = read_own_draft( ).
+        IF lr_back_draft IS BOUND.
+          ASSIGN lr_back_draft->* TO FIELD-SYMBOL(<ls_back_draft>).
+          MOVE-CORRESPONDING <ls_back_draft> TO ms_data->*.
+          ms_data_backup->* = ms_data->*.
+        ENDIF.
+        load_permissions( ).
+        load_child_rows( ).
+      ELSEIF mv_editable = abap_false.
         load_child_rows( ).
       ENDIF.
       render_page( client ).
@@ -1633,6 +1685,22 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDLOOP.
+
+    "opened in the draft of the page that called it: the draft instance,
+    "in edit mode - a child created in the draft has no active record at
+    "all (since 2026-12)
+    IF ms_context-in_draft = abap_true.
+      DATA(lr_embedded_host) = create_host( entity_name = mv_entity_name
+                                            values      = lt_keys ).
+      IF lr_embedded_host IS BOUND.
+        ASSIGN lr_embedded_host->* TO FIELD-SYMBOL(<ls_embedded_row>).
+        MOVE-CORRESPONDING <ls_embedded_row> TO ms_data->*.
+        IF resume_draft( ) = abap_true.
+          RETURN.
+        ENDIF.
+        CLEAR ms_data->*.
+      ENDIF.
+    ENDIF.
 
     DATA(lr_rows) = select_by_keys( entity_name = mv_entity_name
                                     keys        = lt_keys ).
@@ -2084,6 +2152,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    "the draft of the calling page - its Save activates it
+    IF ms_context-in_draft = abap_true.
+      result = abap_true.
+      RETURN.
+    ENDIF.
+
     ls_result = run_draft_action( bdef      = get_bdef( )
                                   action    = `ACTIVATE`
                                   root_keys = get_root_keys( )
@@ -2267,6 +2341,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     "create by association here
     DATA(ls_context) = get_child_context( ls_child-association ).
     CLEAR: ls_context-association, ls_context-parent_fields.
+    "edited in this page's draft: the child's page works in it as well
+    "(since 2026-12)
+    ls_context-in_draft = is_action_in_draft( ).
     call_row_page( client      = client
                    data        = REF #( <lt_rows> )
                    key_fields  = ls_child-entity-keys
@@ -2353,13 +2430,51 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
     DATA(lt_actions) = get_record_actions( ).
     READ TABLE lt_actions INTO DATA(ls_action) WITH KEY name = mv_pending_action.
+    DATA(lv_in_draft) = is_action_in_draft( ).
+    "in the draft: what the page holds goes in first - the action sees it
+    IF lv_in_draft = abap_true
+      AND z2ui5_cl_rap_util=>get_changed_fields( row      = ms_data->*
+                                                 original = ms_data_backup->* ) IS NOT INITIAL.
+      DATA(ls_before) = write_draft( entity_name = mv_entity_name
+                                     row         = ms_data->*
+                                     original    = ms_data_backup->*
+                                     context     = ms_context ).
+      IF ls_before-success = abap_false.
+        mt_messages = ls_before-details.
+        show_action_result( client    = client
+                            is_result = ls_before
+                            fields    = ms_entity-fields ).
+        RETURN.
+      ENDIF.
+      ms_data_backup->* = ms_data->*.
+    ENDIF.
     DATA(ls_result) = run_action( entity_name         = mv_entity_name
                                   action              = mv_pending_action
                                   rows                = lr_rows
                                   param               = param
                                   context             = ms_context
-                                  invocation_grouping = ls_action-invocation_grouping ).
-    IF ls_result-success = abap_true.
+                                  invocation_grouping = ls_action-invocation_grouping
+                                  is_draft            = lv_in_draft ).
+    IF ls_result-success = abap_true AND lv_in_draft = abap_true.
+      "the draft as the action left it, its field control and children;
+      "the page stays in edit mode
+      DATA(lr_after) = read_own_draft( ).
+      IF lr_after IS BOUND.
+        ASSIGN lr_after->* TO FIELD-SYMBOL(<ls_after>).
+        MOVE-CORRESPONDING <ls_after> TO ms_data->*.
+        ms_data_backup->* = ms_data->*.
+      ENDIF.
+      load_permissions( ).
+      load_child_rows( ).
+      IF ls_result-keys IS NOT INITIAL AND ls_result-keys <> get_key_values( key_fields = ms_entity-keys
+                                                                            row        = ms_data->* ).
+        open_created( client      = client
+                      entity_name = mv_entity_name
+                      keys        = ls_result-keys
+                      context     = ms_context ).
+        RETURN.
+      ENDIF.
+    ELSEIF ls_result-success = abap_true.
       mv_saved = abap_true.
       reload_data( ).
       ms_data_backup->* = ms_data->*.
@@ -2921,34 +3036,74 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD render_record_actions.
+
+    DATA lt_header_actions TYPE z2ui5_cl_rap_util=>ty_t_action.
+    DATA lt_header_groups TYPE z2ui5_cl_rap_util=>ty_t_action_group.
+
+    "@UI.identification actions of type #FOR_ACTION - the unqualified
+    "ones, a qualified one sits at its section; by position, an action
+    "group as a menu, the criticality as the button's type
+    IF ms_caps-is_rap_bo = abap_false.
+      RETURN.
+    ENDIF.
+    LOOP AT ms_entity-actions INTO DATA(ls_action)
+      WHERE source = `IDENTIFICATION` AND semantic_object IS INITIAL AND qualifier IS INITIAL.
+      APPEND ls_action TO lt_header_actions.
+    ENDLOOP.
+    LOOP AT ms_entity-action_groups INTO DATA(ls_group)
+      WHERE source = `IDENTIFICATION` AND qualifier IS INITIAL.
+      APPEND ls_group TO lt_header_groups.
+    ENDLOOP.
+    render_action_buttons( io_container = io_actions
+                           it_actions   = lt_header_actions
+                           it_groups    = lt_header_groups
+                           client       = client
+                           event        = cs_event-action
+                           row          = ms_data->*
+                           disabled     = get_disabled_actions( lt_header_actions ) ).
+
+  ENDMETHOD.
+
+
+  METHOD is_action_in_draft.
+    result = xsdbool( mv_draft = abap_true AND mv_editable = abap_true ).
+  ENDMETHOD.
+
+
+  METHOD leave_embedded_draft.
+
+    "what the page holds and the draft not yet - written, committed
+    IF mv_editable = abap_true AND ms_data_backup IS BOUND
+      AND z2ui5_cl_rap_util=>get_changed_fields( row      = ms_data->*
+                                                 original = ms_data_backup->* ) IS NOT INITIAL.
+      DATA(ls_embedded) = write_draft( entity_name = mv_entity_name
+                                       row         = ms_data->*
+                                       original    = ms_data_backup->*
+                                       context     = ms_context ).
+      IF ls_embedded-success = abap_false.
+        mt_messages = ls_embedded-details.
+        show_messages( client   = client
+                       messages = ls_embedded-messages
+                       details  = ls_embedded-details
+                       fields   = ms_entity-fields ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    mv_saved = abap_true.
+    client->nav_app_leave( ).
+
+  ENDMETHOD.
+
+
   METHOD render_actions.
 
     IF mv_editable = abap_false.
       render_extension( spot         = cs_spot-header_actions
                         io_container = io_actions
                         client       = client ).
-      "@UI.identification actions of type #FOR_ACTION - the unqualified
-      "ones, a qualified one sits at its section; by position, an action
-      "group as a menu, the criticality as the button's type
-      IF ms_caps-is_rap_bo = abap_true.
-        DATA lt_header_actions TYPE z2ui5_cl_rap_util=>ty_t_action.
-        DATA lt_header_groups TYPE z2ui5_cl_rap_util=>ty_t_action_group.
-        LOOP AT ms_entity-actions INTO DATA(ls_action)
-          WHERE source = `IDENTIFICATION` AND semantic_object IS INITIAL AND qualifier IS INITIAL.
-          APPEND ls_action TO lt_header_actions.
-        ENDLOOP.
-        LOOP AT ms_entity-action_groups INTO DATA(ls_group)
-          WHERE source = `IDENTIFICATION` AND qualifier IS INITIAL.
-          APPEND ls_group TO lt_header_groups.
-        ENDLOOP.
-        render_action_buttons( io_container = io_actions
-                               it_actions   = lt_header_actions
-                               it_groups    = lt_header_groups
-                               client       = client
-                               event        = cs_event-action
-                               row          = ms_data->*
-                               disabled     = get_disabled_actions( lt_header_actions ) ).
-      ENDIF.
+      render_record_actions( io_actions = io_actions
+                             client     = client ).
       "and of type #FOR_INTENT_BASED_NAVIGATION - to another app
       LOOP AT ms_entity-actions INTO DATA(ls_intent)
         WHERE source = `IDENTIFICATION` AND semantic_object IS NOT INITIAL.
@@ -3002,6 +3157,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                   v = `sap-icon://delete` ).
       ENDIF.
     ELSE.
+      "a draft's actions stay - those the draft allows are enabled
+      IF is_action_in_draft( ) = abap_true.
+        render_record_actions( io_actions = io_actions
+                               client     = client ).
+      ENDIF.
       io_actions->tag( `Button`
           )->a( n = `text`
                 t = get_text( cs_text-save )
@@ -3419,7 +3579,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     DATA lt_actions TYPE z2ui5_cl_rap_util=>ty_t_action.
     DATA lt_groups TYPE z2ui5_cl_rap_util=>ty_t_action_group.
 
-    IF mv_editable = abap_true OR ms_caps-is_rap_bo = abap_false OR is_section-field_group IS INITIAL.
+    "in edit mode only while a draft is edited - the actions run on it
+    IF ( mv_editable = abap_true AND is_action_in_draft( ) = abap_false )
+      OR ms_caps-is_rap_bo = abap_false OR is_section-field_group IS INITIAL.
       RETURN.
     ENDIF.
     DATA(lv_source) = SWITCH string( is_section-type

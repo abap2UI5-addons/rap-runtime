@@ -250,6 +250,11 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         "the child's fields that point at the parent - the composition
         "fills them, so a create does not send them
         parent_fields TYPE string_table,
+        "the page that opened this one edits the root's draft: this one
+        "works in that draft - it reads the draft instance, writes into it
+        "without Edit or Activate, and Save, Cancel and Back return to the
+        "caller (since 2026-12)
+        in_draft      TYPE abap_bool,
       END OF ty_s_rap_context.
 
     "! what GET PERMISSIONS answers for an entity - global, static and per
@@ -725,6 +730,9 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         "ISOLATED: one request per row (ty_s_action-invocation_grouping) -
         "added 2026-10, third round
         invocation_grouping TYPE string OPTIONAL
+        "the rows are drafts - the action runs on the draft instances, the
+        "permissions are those of the drafts (since 2026-12)
+        is_draft      TYPE abap_bool DEFAULT abap_false
       RETURNING
         VALUE(result) TYPE ty_s_result.
 
@@ -3327,7 +3335,8 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
     "is refused, whoever asks (since 2026-10, third round)
     DATA(ls_perm) = get_permissions( entity_name = entity_name
                                      context     = context
-                                     rows        = COND #( WHEN lv_static = abap_false THEN lr_rows ) ).
+                                     rows        = COND #( WHEN lv_static = abap_false THEN lr_rows )
+                                     is_draft    = is_draft ).
     IF ls_perm-answered = abap_true.
       IF z2ui5_cl_rap_util=>is_permitted( ops  = ls_perm-global-actions
                                           name = action ) = abap_false.
@@ -3370,7 +3379,8 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
                                                param       = param
                                                context     = context
                                                is_static   = lv_static
-                                               isolated    = xsdbool( to_upper( invocation_grouping ) CS `ISOLATED` ) ).
+                                               isolated    = xsdbool( to_upper( invocation_grouping ) CS `ISOLATED` )
+                                               is_draft    = is_draft ).
 
     IF result-success = abap_true AND mo_ext IS BOUND.
       mo_ext->after_save( entity_name = entity_name

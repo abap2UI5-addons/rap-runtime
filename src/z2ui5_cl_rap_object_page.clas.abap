@@ -84,6 +84,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         "added 2026-12: an action of a chart of an association - args the
         "association, the chart's qualifier and the action
         chart_action      TYPE string VALUE `CHART_ACTION`,
+        "added 2026-12: a node of a child table with a hierarchy expanded
+        "or collapsed - args the section's component and the node
+        child_tree_toggle TYPE string VALUE `CHILD_TREE_TOGGLE`,
       END OF cs_event.
 
     " the columns of a row of a child table beside the entity's own (added
@@ -98,6 +101,11 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         new       TYPE string VALUE `ZZNEWKZ`,
         "added 2026-12: the indent of a row of a hierarchy (a CSS size)
         indent    TYPE string VALUE `ZZINDENT`,
+        "added 2026-12: of a row of a hierarchy whether it is expanded
+        "(expanded, collapsed, empty for a leaf) and hidden (a collapsed
+        "ancestor)
+        expand    TYPE string VALUE `ZZEXPAND`,
+        hidden    TYPE string VALUE `ZZHIDDEN`,
       END OF cs_row_flag.
 
     " a token of the MultiInput of a 1:n child: key - the child's key
@@ -309,6 +317,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
     "! the association of the chart of the action waiting for its
     "! parameter dialog (added 2026-12)
     DATA mv_pending_chart TYPE string.
+    "! the collapsed nodes of the child tables with a hierarchy: name the
+    "! section's component, value the node (added 2026-12)
+    DATA mt_child_collapsed TYPE ty_t_name_value.
     "! reload_data found no record (and no draft) by the keys, or the read
     "! failed (mv_read_error) - added 2026-11; a redefined reload_data
     "! that does not call it leaves it false
@@ -1079,7 +1090,9 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
 
     "! the rows of a child with a hierarchy (is_child-hierarchy) as a
     "! tree, depth first, each indented by its level (cs_row_flag-indent)
-    "! - z2ui5_cl_rap_util=>build_tree, every node expanded (since 2026-12)
+    "! - z2ui5_cl_rap_util=>build_tree; expanded but the nodes collapsed
+    "! in mt_child_collapsed, whose descendants are hidden
+    "! (cs_row_flag-expand, -hidden) (since 2026-12)
     "! what the variant of the section of is_section sets for its table:
     "! the columns' @UI.lineItem, the restriction, the order and the page
     "! size into cs_child (since 2026-12)
@@ -1093,6 +1106,13 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
       IMPORTING
         is_child TYPE ty_s_child
         rows     TYPE REF TO data.
+
+    "! a node of a child table with a hierarchy expanded or collapsed
+    "! (cs_event-child_tree_toggle) - its descendants shown or hidden
+    "! (added 2026-12)
+    METHODS on_child_tree_toggle
+      IMPORTING
+        client TYPE REF TO z2ui5_if_client.
 
     "! the cell of a child table in edit mode - an input for a field the
     "! row may change (cs_row_flag), a key only on a new row
@@ -1763,6 +1783,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
     IF client->check_on_event( cs_event-chart_action ).
       on_chart_action( client ).
+      RETURN.
+    ENDIF.
+
+    IF client->check_on_event( cs_event-child_tree_toggle ).
+      on_child_tree_toggle( client ).
       RETURN.
     ENDIF.
 
@@ -5474,6 +5499,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
     DATA(lo_item) = lo_table->ele( `items`
         )->ele( `ColumnListItem` ).
+    "a hierarchy: the rows under a collapsed node hidden (since 2026-12)
+    IF ls_child-hierarchy-node_field IS NOT INITIAL.
+      lo_item->a( n = `visible`
+                  v = |\{= !$\{{ cs_row_flag-hidden }\} \}| ).
+    ENDIF.
     "the child row's criticality (since 2026-10, third round)
     IF ls_child-entity-row_criticality IS NOT INITIAL
       AND line_exists( ls_child-entity-fields[ name = ls_child-entity-row_criticality ] ).
@@ -5509,6 +5539,21 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         lo_child_cell->tag( `Label`
             )->a( n = `width`
                   v = |\{{ cs_row_flag-indent }\}| ).
+        "expand or collapse the node - a leaf keeps the place empty
+        lo_child_cell->tag( `Button`
+            )->a( n = `icon`
+                  v = |\{= $\{{ cs_row_flag-expand }\} === 'collapsed' ? 'sap-icon://navigation-right-arrow' : | &&
+                      |($\{{ cs_row_flag-expand }\} === 'expanded' ? 'sap-icon://navigation-down-arrow' : '') \}|
+            )->a( n = `type`
+                  v = `Transparent`
+            )->a( n = `tooltip`
+                  t = get_text( cs_text-toggle )
+            )->a( n = `enabled`
+                  v = |\{= $\{{ cs_row_flag-expand }\} !== '' \}|
+            )->a( n = `press`
+                  v = client->_event( val   = cs_event-child_tree_toggle
+                                      t_arg = VALUE #( ( ls_child-component )
+                                                       ( `${` && ls_child-hierarchy-node_field && `}` ) ) ) ).
       ENDIF.
       IF lv_child_edit = abap_true.
         render_child_cell( io_cells  = lo_child_cell
@@ -6366,6 +6411,34 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD on_child_tree_toggle.
+
+    FIELD-SYMBOLS <ls_all_rows> TYPE any.
+    FIELD-SYMBOLS <lt_tree_rows> TYPE any.
+
+    "arg 1 the section's component, arg 2 the node
+    READ TABLE mt_child INTO DATA(ls_child) WITH KEY component = client->get_event_arg( ).
+    IF sy-subrc <> 0 OR ls_child-hierarchy-node_field IS INITIAL OR mr_child_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    DATA(lv_node) = client->get_event_arg( 2 ).
+    IF line_exists( mt_child_collapsed[ name = ls_child-component value = lv_node ] ).
+      DELETE mt_child_collapsed WHERE name = ls_child-component AND value = lv_node.
+    ELSE.
+      APPEND VALUE #( name  = ls_child-component
+                      value = lv_node ) TO mt_child_collapsed.
+    ENDIF.
+    "the rows as they are - only their flags change
+    ASSIGN mr_child_rows->* TO <ls_all_rows>.
+    ASSIGN COMPONENT ls_child-component OF STRUCTURE <ls_all_rows> TO <lt_tree_rows>.
+    IF sy-subrc = 0.
+      order_child_tree( is_child = ls_child
+                        rows     = REF #( <lt_tree_rows> ) ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD order_child_tree.
 
     FIELD-SYMBOLS <lt_tree_rows> TYPE STANDARD TABLE.
@@ -6398,10 +6471,19 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                       index  = sy-tabix ) TO lt_tree_nodes.
     ENDLOOP.
 
+    "every node expanded but the ones collapsed (since 2026-12)
+    DATA(lt_tree_expanded) = VALUE string_table( ).
+    LOOP AT lt_tree_nodes INTO DATA(ls_tree_entry).
+      IF NOT line_exists( mt_child_collapsed[ name  = is_child-component
+                                              value = ls_tree_entry-key ] ).
+        APPEND ls_tree_entry-key TO lt_tree_expanded.
+      ENDIF.
+    ENDLOOP.
+
     CREATE DATA lr_tree_sorted LIKE <lt_tree_rows>.
     ASSIGN lr_tree_sorted->* TO <lt_tree_sorted>.
     LOOP AT z2ui5_cl_rap_util=>build_tree( it_nodes   = lt_tree_nodes
-                                           expand_all = abap_true ) INTO DATA(ls_tree_node).
+                                           expanded   = lt_tree_expanded ) INTO DATA(ls_tree_node).
       READ TABLE <lt_tree_rows> INDEX ls_tree_node-index ASSIGNING FIELD-SYMBOL(<ls_tree_source>).
       IF sy-subrc <> 0.
         CONTINUE.
@@ -6411,6 +6493,18 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       ASSIGN COMPONENT cs_row_flag-indent OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
       IF <lv_tree_value> IS ASSIGNED.
         <lv_tree_value> = z2ui5_cl_rap_util=>get_tree_indent( ls_tree_node-level ).
+      ENDIF.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT cs_row_flag-expand OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        <lv_tree_value> = COND string( WHEN ls_tree_node-has_children = abap_false THEN ``
+                                       WHEN ls_tree_node-expanded = abap_true THEN `expanded`
+                                       ELSE `collapsed` ).
+      ENDIF.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT cs_row_flag-hidden OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        <lv_tree_value> = xsdbool( ls_tree_node-visible = abap_false ).
       ENDIF.
     ENDLOOP.
     "every row placed once - a cycle or a lost row keeps the order read
@@ -6441,6 +6535,10 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     ENDLOOP.
     APPEND VALUE #( name = cs_row_flag-indent
                     type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ) ) TO lt_comp.
+    APPEND VALUE #( name = cs_row_flag-expand
+                    type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ) ) TO lt_comp.
+    APPEND VALUE #( name = cs_row_flag-hidden
+                    type = lo_flag ) TO lt_comp.
     result = add_table_columns( data       = rows
                                 it_columns = lt_comp ).
     ASSIGN result->* TO <lt_out>.

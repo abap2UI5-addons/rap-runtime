@@ -43,6 +43,7 @@ npm run lint:cloud              # builds the branch cloud (scripts/cloud.mjs, 0
                                 # findings), then abaplint on it: ABAP Cloud language
                                 # version, released API set (abaplint-cloud.jsonc) - 0 issues
 npm run unit                    # ABAP Unit tests that need no system, transpiled
+npm run rename                  # the namespace rename, 9 characters (clones abap2UI5)
 npx abap2ui5lint                # views: metadata + headless render
 npx abap2ui5lint --no-render    # fast loop, no browser
 ```
@@ -66,12 +67,36 @@ as CI does.
 - `.github/workflows/build-namespace.yaml` builds the `/Z2UI5/` variants
   on every push to `main` and after every `cloud-branch`:
   `standard-#z2ui5#` from `main`, `cloud-#z2ui5#` from `cloud`, every
-  `z2ui5_` object renamed to `/z2ui5/` by abap2UI5's shared `rename.mjs`
-  (fetched from abap2UI5's `main`). The classes named in literals on
-  purpose (`cs_dynamic` of `z2ui5_cl_rap_eml`, the XCO reader, the variant
-  table) are rewritten by abaplint (`config.renameLiteralsRewrite` in
-  `package.json`); the EML classes stay in `global.noIssues`, which the
-  rename takes over. Never commit to those branches by hand.
+  `z2ui5_` object renamed to `/z2ui5/` by `.github/scripts/rename.mjs`
+  (below). Never commit to those branches by hand.
+- **Namespace rename.** `npm run rename` (`.github/scripts/rename.mjs`,
+  byte-identical to abap2UI5's `.github/shared/rename.mjs` - change it
+  there, never here) renames every `z2ui5_` object, and every reference to
+  abap2UI5, with the longest name this repository allows; `--name ZMYUI5
+  --out <dir>` builds a renamed tree. CI runs the check (`rename: true` in
+  `ci.yaml`, the job `check / rename`), `build-rename.yaml` (dispatch)
+  pushes the branch `rename_<name>` through the template's
+  `addon-build-rename.yaml`, and `build-namespace.yaml` builds the
+  `/Z2UI5/` variants with it. Its settings are `config` in `package.json`,
+  printed on every run:
+  - `renameMaxLength` 9: `z2ui5_cl_rap_overview_page` and
+    `z2ui5_cl_rap_action_dialog` have 26 characters, so a 10-character
+    customer name exceeds the 30 of a class. Both are public floorplans
+    (see "public contract" below) and keep their names - a 9-character
+    customer name, or a namespace of up to 10 with its slashes
+    (`/ABCDEFGH/`), fits. A new class or interface keeps its name at 26
+    characters (30 minus the 4 a 9-character name adds to `z2ui5_`).
+  - `renameSkip`: the two demo CDS views `z2ui5_dd_rap_test_*` (DDLS) and
+    the demo app `z2ui5_cl_rap_test`, which types with them, are neither
+    renamed nor delivered. abaplint renames DDLS since 2.120.141, but the
+    shared `rename.mjs` renames only the types of its `TYPES` (CLAS, INTF,
+    TABL, ...), not DDLS - once it does, drop these entries in the
+    monthly pull request that brings the new copy. Until then the renamed
+    variants (`rename_*`, `/Z2UI5/`) have every floorplan, no demo.
+  - `renameLiteralsRewrite`: the classes named in literals on purpose
+    (`cs_dynamic` of `z2ui5_cl_rap_eml`, the XCO reader, the variant
+    table) are rewritten by abaplint; the EML classes stay in
+    `global.noIssues`, which the rename takes over.
 - `abaplint-cloud.jsonc` checks `build/cloud` with syntax version
   `Cloud` and `errorNamespace: "."` against the steampunk-2305 API set: a
   static reference to anything ABAP Cloud does not release is an error

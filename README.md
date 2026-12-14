@@ -86,6 +86,16 @@ COMMIT WORK.
 2. this repository - branch `main` on premise, branch `cloud` in ABAP Cloud
    (SAP BTP ABAP environment, S/4HANA Cloud Public Edition)
 
+**Parallel installation under another name** - like abap2UI5 itself, the
+addon can be renamed: every `z2ui5_` object becomes `zmyui5_...` or
+`/ca2ui5/...` (GitHub Actions, workflow `build-rename`, which pushes the
+branch `rename_<name>`; locally `npm run rename -- --name ZMYUI5 --out
+<dir>`). Rename abap2UI5 with the same name first. A customer name has at
+most 9 characters here (two floorplan classes have 26), a namespace at most
+10 with its slashes. The demo app and its two CDS views are left out: the
+shared rename script does not rename CDS views yet. The `/Z2UI5/` variants
+are the branches `standard-#z2ui5#` and `cloud-#z2ui5#`.
+
 **Start** - run the demo app like any abap2UI5 app,
 `?app_start=z2ui5_cl_rap_test`; it shows every floorplan. Its deep links
 come from `z2ui5_cl_rap_test_start` (see [Deep links](#deep-links)).
@@ -1549,6 +1559,7 @@ npm run unit                    # ABAP Unit tests that need no system, transpile
 npx abap2ui5lint                # every generated view: UI5 metadata + headless render
 npx abap2ui5lint --no-render    # fast loop, no browser
 npm run check                   # all of them
+npm run rename                  # the namespace rename (CI: check / rename)
 ```
 
 abaplint checks against the abap2UI5 version pinned in `abaplint.jsonc` (a

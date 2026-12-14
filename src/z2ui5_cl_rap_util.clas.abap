@@ -1355,6 +1355,21 @@ CLASS z2ui5_cl_rap_util DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! The rows of data (a table) as a PDF document (added 2026-12): A4
+    "! landscape, title on top, a header line with the labels of it_fields
+    "! on every page, one line per row with the values of those fields (as
+    "! to_csv writes them; numbers right-aligned, a value too long for its
+    "! column cut with an ellipsis), the page number at the bottom.
+    "! Helvetica in WinAnsiEncoding - a character it does not have is a ?.
+    "! The document is ASCII text: to_utf8 gives its bytes
+    CLASS-METHODS to_pdf
+      IMPORTING
+        data          TYPE REF TO data
+        it_fields     TYPE ty_t_field_info
+        title         TYPE string OPTIONAL
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! val as UTF-8 bytes, with the byte order mark when bom is set - so a
     "! spreadsheet reads umlauts right
     CLASS-METHODS to_utf8
@@ -2376,6 +2391,23 @@ CLASS z2ui5_cl_rap_util DEFINITION
     "! the BDEF sources read (name, source) for the rest of the ABAP
     "! session - an empty one too (added 2026-12)
     CLASS-DATA gt_bdef_source TYPE ty_t_name_value.
+
+    "! the text of a value in an export (to_csv, to_pdf): a date as
+    "! 2024-01-15, a time as 10:30:00, else the value condensed
+    CLASS-METHODS get_export_text
+      IMPORTING
+        is_field      TYPE ty_s_field_info
+        value         TYPE any
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! val as a PDF string literal in WinAnsiEncoding, without the
+    "! parentheses: \ ( ) escaped, other than ASCII as octal escapes
+    CLASS-METHODS pdf_escape
+      IMPORTING
+        val           TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! one statement of a side effects { } block, its tokens without the
     "! semicolon: an entry per trigger (added 2026-12)
@@ -5553,18 +5585,8 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           UNASSIGN <lv_value>.
           ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_value>.
           IF <lv_value> IS ASSIGNED.
-            IF ls_field-type_kind = `DATS` AND <lv_value> IS NOT INITIAL.
-              DATA(lv_date) = CONV string( <lv_value> ).
-              lv_text = |{ lv_date(4) }-{ lv_date+4(2) }-{ lv_date+6(2) }|.
-            ELSEIF ls_field-type_kind = `TIMS`.
-              DATA(lv_time) = CONV string( <lv_value> ).
-              lv_text = |{ lv_time(2) }:{ lv_time+2(2) }:{ lv_time+4(2) }|.
-            ELSEIF ls_field-type_kind = `DATS`.
-              lv_text = ``.
-            ELSE.
-              "a template - CONV string( ) puts the sign of -12.50 behind it
-              lv_text = condense( |{ <lv_value> }| ).
-            ENDIF.
+            lv_text = get_export_text( is_field = ls_field
+                                       value    = <lv_value> ).
           ENDIF.
           APPEND |"{ replace( val = lv_text sub = `"` with = `""` occ = 0 ) }"| TO lt_cells.
         ENDLOOP.
@@ -5573,6 +5595,261 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     ENDIF.
 
     result = concat_lines_of( table = lt_lines sep = lv_crlf ) && lv_crlf.
+
+  ENDMETHOD.
+
+
+  METHOD get_export_text.
+
+    CASE is_field-type_kind.
+      WHEN `DATS`.
+        IF value IS NOT INITIAL.
+          DATA(lv_date) = CONV string( value ).
+          result = |{ lv_date(4) }-{ lv_date+4(2) }-{ lv_date+6(2) }|.
+        ENDIF.
+      WHEN `TIMS`.
+        DATA(lv_time) = CONV string( value ).
+        result = |{ lv_time(2) }:{ lv_time+2(2) }:{ lv_time+4(2) }|.
+      WHEN OTHERS.
+        "a template - CONV string( ) puts the sign of -12.50 behind it
+        result = condense( |{ value }| ).
+    ENDCASE.
+
+  ENDMETHOD.
+
+
+  METHOD to_pdf.
+
+    "A4 landscape in points, the font sizes, the height of a line and
+    "the average width of a character (Helvetica, 8 pt) in tenths
+    CONSTANTS lc_page_width TYPE i VALUE 842.
+    CONSTANTS lc_page_height TYPE i VALUE 595.
+    CONSTANTS lc_margin TYPE i VALUE 30.
+    CONSTANTS lc_size TYPE i VALUE 8.
+    CONSTANTS lc_title_size TYPE i VALUE 12.
+    CONSTANTS lc_line TYPE i VALUE 12.
+    CONSTANTS lc_char_tenths TYPE i VALUE 45.
+    CONSTANTS lc_pages TYPE string VALUE `%PAGES%`.
+
+    TYPES:
+      BEGIN OF ty_s_column,
+        x       TYPE i,
+        width   TYPE i,
+        chars   TYPE i,
+        numeric TYPE abap_bool,
+      END OF ty_s_column.
+    DATA lt_columns TYPE STANDARD TABLE OF ty_s_column WITH EMPTY KEY.
+    DATA lt_rows TYPE STANDARD TABLE OF string_table WITH EMPTY KEY.
+    DATA lt_header TYPE string_table.
+    DATA lt_streams TYPE string_table.
+    DATA lt_offsets TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    DATA lv_stream TYPE string.
+    DATA lt_cells TYPE string_table.
+    DATA lv_column TYPE i.
+    FIELD-SYMBOLS <lt_rows> TYPE ANY TABLE.
+    FIELD-SYMBOLS <lv_value> TYPE any.
+
+    DATA(lv_nl) = cl_abap_char_utilities=>newline.
+
+    "the texts: header and rows
+    LOOP AT it_fields INTO DATA(ls_field).
+      APPEND ls_field-label TO lt_header.
+      APPEND VALUE #( chars   = strlen( ls_field-label )
+                      numeric = xsdbool( ls_field-type_kind = `INT` OR ls_field-type_kind = `DEC`
+                                         OR ls_field-type_kind = `FLTP` ) ) TO lt_columns.
+    ENDLOOP.
+    IF lt_columns IS INITIAL.
+      RETURN.
+    ENDIF.
+    IF data IS BOUND.
+      ASSIGN data->* TO <lt_rows>.
+      LOOP AT <lt_rows> ASSIGNING FIELD-SYMBOL(<ls_row>).
+        CLEAR: lt_cells, lv_column.
+        LOOP AT it_fields INTO ls_field.
+          lv_column = lv_column + 1.
+          DATA(lv_text) = ``.
+          UNASSIGN <lv_value>.
+          ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_value>.
+          IF <lv_value> IS ASSIGNED.
+            lv_text = get_export_text( is_field = ls_field
+                                       value    = <lv_value> ).
+          ENDIF.
+          APPEND lv_text TO lt_cells.
+          ASSIGN lt_columns[ lv_column ] TO FIELD-SYMBOL(<ls_col>).
+          <ls_col>-chars = nmax( val1 = <ls_col>-chars
+                                 val2 = strlen( lv_text ) ).
+        ENDLOOP.
+        APPEND lt_cells TO lt_rows.
+      ENDLOOP.
+    ENDIF.
+
+    "the widths: as many characters as the longest text, 4 to 40 - shrunk
+    "together where they do not fit the page
+    DATA(lv_available) = lc_page_width - 2 * lc_margin.
+    DATA(lv_total) = 0.
+    LOOP AT lt_columns ASSIGNING <ls_col>.
+      <ls_col>-chars = nmin( val1 = 40
+                             val2 = nmax( val1 = 4
+                                          val2 = <ls_col>-chars ) ) + 1.
+      lv_total = lv_total + <ls_col>-chars.
+    ENDLOOP.
+    DATA(lv_x) = lc_margin.
+    LOOP AT lt_columns ASSIGNING <ls_col>.
+      IF lv_total * lc_char_tenths / 10 > lv_available.
+        <ls_col>-width = <ls_col>-chars * lv_available / lv_total.
+      ELSE.
+        <ls_col>-width = <ls_col>-chars * lc_char_tenths / 10.
+      ENDIF.
+      <ls_col>-x = lv_x.
+      lv_x = lv_x + <ls_col>-width.
+      "what fits, the gap to the next column left
+      <ls_col>-chars = nmax( val1 = 1
+                             val2 = ( <ls_col>-width - 4 ) * 10 / lc_char_tenths ).
+    ENDLOOP.
+    DATA(lv_right) = lv_x.
+
+    "the pages: title (first page), header, rows, page number
+    DATA(lv_y) = 0.
+    DATA(lv_page) = 0.
+    DATA(lv_row) = 0.
+    DATA(lv_row_count) = lines( lt_rows ).
+    WHILE lv_page = 0 OR lv_row < lv_row_count.
+      lv_page = lv_page + 1.
+      CLEAR lv_stream.
+      lv_y = lc_page_height - lc_margin - lc_title_size.
+      IF lv_page = 1 AND title IS NOT INITIAL.
+        lv_stream = |BT /F2 { lc_title_size } Tf { lc_margin } { lv_y } Td ({ pdf_escape( title ) }) Tj ET{ lv_nl }|.
+        lv_y = lv_y - lc_line * 2.
+      ENDIF.
+
+      "the header, a line below it
+      LOOP AT lt_header INTO lv_text.
+        DATA(ls_col) = lt_columns[ sy-tabix ].
+        IF strlen( lv_text ) > ls_col-chars.
+          lv_text = substring( val = lv_text len = ls_col-chars ).
+        ENDIF.
+        DATA(lv_head_x) = ls_col-x.
+        IF ls_col-numeric = abap_true.
+          lv_head_x = nmax( val1 = ls_col-x
+                            val2 = ls_col-x + ls_col-width - 4 - strlen( lv_text ) * lc_char_tenths / 10 ).
+        ENDIF.
+        lv_stream = lv_stream && |BT /F2 { lc_size } Tf { lv_head_x } { lv_y } Td ({ pdf_escape( lv_text ) }) Tj ET{ lv_nl }|.
+      ENDLOOP.
+      lv_stream = lv_stream && |0.5 w { lc_margin } { lv_y - 3 } m { lv_right } { lv_y - 3 } l S{ lv_nl }|.
+      lv_y = lv_y - lc_line - 2.
+
+      "the rows, as many as fit
+      WHILE lv_row < lv_row_count AND lv_y > lc_margin + lc_line.
+        lv_row = lv_row + 1.
+        lt_cells = lt_rows[ lv_row ].
+        LOOP AT lt_cells INTO lv_text.
+          ls_col = lt_columns[ sy-tabix ].
+          DATA(lv_cut) = abap_false.
+          IF strlen( lv_text ) > ls_col-chars.
+            lv_text = substring( val = lv_text len = nmax( val1 = 1 val2 = ls_col-chars - 1 ) ).
+            lv_cut = abap_true.
+          ENDIF.
+          DATA(lv_cell_x) = ls_col-x.
+          IF ls_col-numeric = abap_true AND lv_cut = abap_false.
+            lv_cell_x = nmax( val1 = ls_col-x
+                              val2 = ls_col-x + ls_col-width - 4 - strlen( lv_text ) * lc_char_tenths / 10 ).
+          ENDIF.
+          DATA(lv_cell) = pdf_escape( lv_text ).
+          IF lv_cut = abap_true.
+            "the ellipsis of WinAnsiEncoding
+            lv_cell = lv_cell && `\205`.
+          ENDIF.
+          lv_stream = lv_stream && |BT /F1 { lc_size } Tf { lv_cell_x } { lv_y } Td ({ lv_cell }) Tj ET{ lv_nl }|.
+        ENDLOOP.
+        lv_y = lv_y - lc_line.
+      ENDWHILE.
+
+      lv_stream = lv_stream && |BT /F1 { lc_size } Tf { lc_page_width - lc_margin - 30 } { lc_margin - 10 } Td ({ lv_page } / { lc_pages }) Tj ET|.
+      APPEND lv_stream TO lt_streams.
+    ENDWHILE.
+
+    "the objects: 1 catalog, 2 pages, 3 and 4 the fonts, then per page the
+    "page and its content
+    DATA(lv_count) = lines( lt_streams ).
+    DATA(lv_kids) = ``.
+    DO lv_count TIMES.
+      lv_kids = |{ lv_kids }{ 3 + 2 * sy-index } 0 R |.
+    ENDDO.
+    DATA(lt_objects) = VALUE string_table(
+      ( `<< /Type /Catalog /Pages 2 0 R >>` )
+      ( |<< /Type /Pages /Kids [{ lv_kids }] /Count { lv_count } >>| )
+      ( `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>` )
+      ( `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>` ) ).
+    LOOP AT lt_streams INTO lv_stream.
+      DATA(lv_content) = 4 + 2 * sy-tabix.
+      APPEND |<< /Type /Page /Parent 2 0 R /MediaBox [0 0 { lc_page_width } { lc_page_height }] |
+          && |/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents { lv_content } 0 R >>| TO lt_objects.
+      lv_stream = replace( val  = lv_stream
+                           sub  = lc_pages
+                           with = |{ lv_count }|
+                           occ  = 0 ).
+      APPEND |<< /Length { strlen( lv_stream ) } >>{ lv_nl }stream{ lv_nl }{ lv_stream }{ lv_nl }endstream| TO lt_objects.
+    ENDLOOP.
+
+    "ASCII only - the offsets of the cross-reference table are lengths
+    result = |%PDF-1.4{ lv_nl }|.
+    LOOP AT lt_objects INTO DATA(lv_object).
+      APPEND strlen( result ) TO lt_offsets.
+      result = result && |{ sy-tabix } 0 obj{ lv_nl }{ lv_object }{ lv_nl }endobj{ lv_nl }|.
+    ENDLOOP.
+    DATA(lv_xref) = strlen( result ).
+    result = result && |xref{ lv_nl }0 { lines( lt_objects ) + 1 }{ lv_nl }0000000000 65535 f { lv_nl }|.
+    LOOP AT lt_offsets INTO DATA(lv_offset).
+      result = result && |{ lv_offset WIDTH = 10 ALIGN = RIGHT PAD = '0' } 00000 n { lv_nl }|.
+    ENDLOOP.
+    result = result && |trailer{ lv_nl }<< /Size { lines( lt_objects ) + 1 } /Root 1 0 R >>{ lv_nl }|
+                    && |startxref{ lv_nl }{ lv_xref }{ lv_nl }%%EOF{ lv_nl }|.
+
+  ENDMETHOD.
+
+
+  METHOD pdf_escape.
+
+    CONSTANTS lc_euro TYPE x LENGTH 3 VALUE 'E282AC'.
+    DATA lv_byte1 TYPE i.
+    DATA lv_byte2 TYPE i.
+    DATA lv_code TYPE i.
+
+    result = replace( val = val sub = `\` with = `\\` occ = 0 ).
+    result = replace( val = result sub = `(` with = `\(` occ = 0 ).
+    result = replace( val = result sub = `)` with = `\)` occ = 0 ).
+    "ASCII only - as it is
+    IF xstrlen( to_utf8( result ) ) = strlen( result ).
+      RETURN.
+    ENDIF.
+
+    DATA(lv_in) = result.
+    CLEAR result.
+    DO strlen( lv_in ) TIMES.
+      DATA(lv_char) = substring( val = lv_in off = sy-index - 1 len = 1 ).
+      DATA(lv_bytes) = to_utf8( lv_char ).
+      CASE xstrlen( lv_bytes ).
+        WHEN 1.
+          result = result && lv_char.
+          CONTINUE.
+        WHEN 2.
+          "U+0080 to U+07FF - WinAnsiEncoding is Latin-1 from U+00A0 on
+          lv_byte1 = lv_bytes+0(1).
+          lv_byte2 = lv_bytes+1(1).
+          lv_code = ( lv_byte1 MOD 32 ) * 64 + lv_byte2 MOD 64.
+          IF lv_code < 160 OR lv_code > 255.
+            lv_code = 63.
+          ENDIF.
+        WHEN OTHERS.
+          "the euro sign, else ?
+          lv_code = COND #( WHEN lv_bytes = lc_euro THEN 128 ELSE 63 ).
+      ENDCASE.
+      IF lv_code = 63.
+        result = result && `?`.
+      ELSE.
+        result = |{ result }\\{ lv_code DIV 64 }{ lv_code MOD 64 DIV 8 }{ lv_code MOD 8 }|.
+      ENDIF.
+    ENDDO.
 
   ENDMETHOD.
 

@@ -101,6 +101,8 @@ CLASS z2ui5_cl_rap_list_report DEFINITION
         "added 2026-11: an action pressed in a row (args: the action, the
         "row's keys) - an empty key is a key, not "the selected rows"
         inline_action       TYPE string VALUE `INLINE_ACTION`,
+        "added 2026-12: the menu entry Export as PDF of the export button
+        export_pdf          TYPE string VALUE `EXPORT_PDF`,
       END OF cs_event.
 
     " when the list is read at the start (constructor initial_load; added
@@ -552,6 +554,24 @@ CLASS z2ui5_cl_rap_list_report DEFINITION
     METHODS on_export
       IMPORTING
         client TYPE REF TO z2ui5_if_client.
+
+    "! every row that matches the filters (up to cv_export_max) with the
+    "! visible columns, as a PDF document the browser downloads - the menu
+    "! entry Export as PDF of the export button (added 2026-12)
+    METHODS on_export_pdf
+      IMPORTING
+        client TYPE REF TO z2ui5_if_client.
+
+    "! the rows on_export and on_export_pdf write: every row that matches
+    "! the filters, in the list's order, up to cv_export_max - cut when
+    "! there were more. Not bound when they could not be read (the error
+    "! is shown) or a mandatory filter is missing (added 2026-12)
+    METHODS get_export_rows
+      IMPORTING
+        client TYPE REF TO z2ui5_if_client
+      EXPORTING
+        rows   TYPE REF TO data
+        cut    TYPE abap_bool.
 
     "! the export button - in the table's toolbar
     METHODS render_export_button
@@ -1056,6 +1076,10 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF client->check_on_event( cs_event-export_pdf ).
+      on_export_pdf( client ).
+      RETURN.
+    ENDIF.
     IF client->check_on_event( cs_event-export ).
       on_export( client ).
       RETURN.
@@ -1505,26 +1529,11 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
 
   METHOD on_export.
 
-    IF get_missing_filters( ) IS NOT INITIAL.
-      RETURN.
-    ENDIF.
-    "every matching row, not only the loaded ones - in the list's order,
-    "up to cv_export_max: one more is read to know the file is cut, and
-    "the user is told (since 2026-11)
-    FIELD-SYMBOLS <lt_export> TYPE STANDARD TABLE.
-    DATA(lr_rows) = select_rows( entity_name = mv_cds_view
-                                 where       = get_where_clause( )
-                                 max_rows    = cv_export_max + 1
-                                 order_by    = get_order_by( ) ).
+    get_export_rows( EXPORTING client = client
+                     IMPORTING rows   = DATA(lr_rows)
+                               cut    = DATA(lv_cut) ).
     IF lr_rows IS NOT BOUND.
-      client->message_box_display( text = get_load_error( mv_cds_view )
-                                   type = `error` ).
       RETURN.
-    ENDIF.
-    ASSIGN lr_rows->* TO <lt_export>.
-    DATA(lv_cut) = xsdbool( lines( <lt_export> ) > cv_export_max ).
-    IF lv_cut = abap_true.
-      DELETE <lt_export> FROM cv_export_max + 1.
     ENDIF.
 
     DATA(lv_csv) = z2ui5_cl_rap_util=>to_csv( data      = lr_rows
@@ -1545,14 +1554,93 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD on_export_pdf.
+
+    get_export_rows( EXPORTING client = client
+                     IMPORTING rows   = DATA(lr_rows)
+                               cut    = DATA(lv_cut) ).
+    IF lr_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+
+    "ASCII text - its UTF-8 bytes are the document
+    DATA(lv_pdf) = z2ui5_cl_rap_util=>to_pdf( data      = lr_rows
+                                              it_fields = get_visible_columns( )
+                                              title     = mv_title ).
+    DATA(lv_base64) = z2ui5_cl_rap_util=>base64_encode( z2ui5_cl_rap_util=>to_utf8( lv_pdf ) ).
+    DATA(lv_name) = replace( val = mv_cds_view sub = `/` with = `_` occ = 0 ).
+    client->follow_up_action( val   = client->cs_event-download_b64_file
+                              t_arg = VALUE #( ( |data:application/pdf;base64,{ lv_base64 }| )
+                                               ( |{ to_lower( lv_name ) }.pdf| ) ) ).
+    IF lv_cut = abap_true.
+      client->message_box_display( text = replace( val  = get_text( cs_text-export_cut )
+                                                   sub  = `&1`
+                                                   with = |{ cv_export_max }| )
+                                   type = `warning` ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_export_rows.
+
+    FIELD-SYMBOLS <lt_export> TYPE STANDARD TABLE.
+
+    CLEAR: rows, cut.
+    IF get_missing_filters( ) IS NOT INITIAL.
+      RETURN.
+    ENDIF.
+    "every matching row, not only the loaded ones - in the list's order,
+    "up to cv_export_max: one more is read to know the file is cut, and
+    "the user is told (since 2026-11)
+    rows = select_rows( entity_name = mv_cds_view
+                        where       = get_where_clause( )
+                        max_rows    = cv_export_max + 1
+                        order_by    = get_order_by( ) ).
+    IF rows IS NOT BOUND.
+      client->message_box_display( text = get_load_error( mv_cds_view )
+                                   type = `error` ).
+      RETURN.
+    ENDIF.
+    ASSIGN rows->* TO <lt_export>.
+    cut = xsdbool( lines( <lt_export> ) > cv_export_max ).
+    IF cut = abap_true.
+      DELETE <lt_export> FROM cv_export_max + 1.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD render_export_button.
-    io_toolbar->tag( `Button`
+    "as in Fiori elements: the button exports to a spreadsheet, its menu
+    "also as PDF (since 2026-12)
+    io_toolbar->ele( `MenuButton`
         )->a( n = `icon`
               v = `sap-icon://excel-attachment`
         )->a( n = `tooltip`
               t = get_text( cs_text-export )
-        )->a( n = `press`
-              v = client->_event( cs_event-export ) ).
+        )->a( n = `buttonMode`
+              v = `Split`
+        )->a( n = `useDefaultActionOnly`
+              v = `true`
+        )->a( n = `defaultAction`
+              v = client->_event( cs_event-export )
+        )->ele( `menu`
+            )->ele( `Menu`
+                )->tag( `MenuItem`
+                    )->a( n = `text`
+                          t = get_text( cs_text-export )
+                    )->a( n = `icon`
+                          v = `sap-icon://excel-attachment`
+                    )->a( n = `press`
+                          v = client->_event( cs_event-export )
+                )->tag( `MenuItem`
+                    )->a( n = `text`
+                          t = get_text( cs_text-export_pdf )
+                    )->a( n = `icon`
+                          v = `sap-icon://pdf-attachment`
+                    )->a( n = `press`
+                          v = client->_event( cs_event-export_pdf ) ).
   ENDMETHOD.
 
 

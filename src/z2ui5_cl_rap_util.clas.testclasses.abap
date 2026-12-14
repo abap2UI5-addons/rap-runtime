@@ -1696,6 +1696,8 @@ CLASS ltcl_export DEFINITION FINAL
       END OF ty_s_row.
 
     METHODS csv_lines       FOR TESTING RAISING cx_static_check.
+
+    METHODS pdf_document      FOR TESTING RAISING cx_static_check.
     METHODS base64_padding  FOR TESTING RAISING cx_static_check.
     METHODS utf8_with_bom   FOR TESTING RAISING cx_static_check.
     METHODS url_round_trip  FOR TESTING RAISING cx_static_check.
@@ -1725,6 +1727,56 @@ CLASS ltcl_export IMPLEMENTATION.
       exp = |"Id";"Name";"Day";"Price ""EUR"""{ lv_crlf }| &&
             |"A1";"Say ""hi""";"2024-01-15";"12.50"{ lv_crlf }| &&
             |"B2";"x;y";"";"-3.10"{ lv_crlf }| ).
+
+  ENDMETHOD.
+
+
+  METHOD pdf_document.
+
+    DATA lt_rows TYPE STANDARD TABLE OF ty_s_row WITH EMPTY KEY.
+    lt_rows = VALUE #( ( id = `A1` name = `Größe (x)` day = '20240115' price = '12.50' )
+                       ( id = `B2` name = `a\b 5 €`    day = '00000000' price = '-3.10' ) ).
+
+    DATA(lv_pdf) = z2ui5_cl_rap_util=>to_pdf(
+      data      = REF #( lt_rows )
+      title     = `Travels`
+      it_fields = VALUE #( ( name = `ID`    label = `Id`    type_kind = `CHAR` )
+                           ( name = `NAME`  label = `Name`  type_kind = `STRING` )
+                           ( name = `DAY`   label = `Day`   type_kind = `DATS` )
+                           ( name = `PRICE` label = `Price` type_kind = `DEC` ) ) ).
+
+    DATA(lv_nl) = cl_abap_char_utilities=>newline.
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CP |%PDF-1.4*| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS |%%EOF{ lv_nl }| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(Travels) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(2024-01-15) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(-3.10) Tj` ) ).
+    " escaped: parentheses, backslash, umlauts and the euro sign as octal
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(Gr\366\337e \(x\)) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(a\\b 5 \200) Tj` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(1 / 1) Tj` ) ).
+    " ASCII only, so the offsets are right
+    cl_abap_unit_assert=>assert_equals( exp = strlen( lv_pdf )
+                                        act = xstrlen( z2ui5_cl_rap_util=>to_utf8( lv_pdf ) ) ).
+    " the cross-reference table points at the objects
+    FIND `startxref` IN lv_pdf MATCH OFFSET DATA(lv_start).
+    DATA(lv_xref) = condense( substring_before( val = substring( val = lv_pdf off = lv_start + 10 )
+                                                sub = lv_nl ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `xref`
+                                        act = substring( val = lv_pdf off = CONV i( lv_xref ) len = 4 ) ).
+    FIND |{ lv_nl }0000000000 65535 f { lv_nl }| IN lv_pdf MATCH OFFSET DATA(lv_table).
+    DATA(lv_first) = CONV i( substring( val = lv_pdf off = lv_table + 21 len = 10 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `1 0 obj`
+                                        act = substring( val = lv_pdf off = lv_first len = 7 ) ).
+
+    " many rows: more pages, the header on each
+    DO 100 TIMES.
+      APPEND VALUE #( id = |{ sy-index }| ) TO lt_rows.
+    ENDDO.
+    lv_pdf = z2ui5_cl_rap_util=>to_pdf( data      = REF #( lt_rows )
+                                        it_fields = VALUE #( ( name = `ID` label = `Id` type_kind = `CHAR` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `/Count 3` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_pdf CS `(3 / 3) Tj` ) ).
 
   ENDMETHOD.
 

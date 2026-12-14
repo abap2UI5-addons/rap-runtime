@@ -144,6 +144,8 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         "a value its value help does not have (useForValidation; since
         "2026-12)
         invalid_value  TYPE string VALUE `INVALID_VALUE`,
+        "added 2026-12
+        export_pdf     TYPE string VALUE `EXPORT_PDF`,
       END OF cs_text.
 
     " Where z2ui5_if_rap_ext~extend_view may add controls
@@ -1835,6 +1837,7 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         WHEN cs_text-leave_changes THEN `Ihre Änderungen sind nicht gesichert. Verwerfen?`
         WHEN cs_text-export_cut    THEN `Nur die ersten &1 Zeilen wurden exportiert`
         WHEN cs_text-invalid_value THEN `Ungültiger Wert`
+        WHEN cs_text-export_pdf    THEN `Als PDF exportieren`
         ELSE key ).
     ELSE.
       "the text pool of this class, original language English - translate
@@ -1942,6 +1945,7 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         WHEN cs_text-leave_changes  THEN 'Your changes are not saved. Discard them?'(100)
         WHEN cs_text-export_cut     THEN 'Only the first &1 rows were exported'(101)
         WHEN cs_text-invalid_value  THEN 'Invalid value'(102)
+        WHEN cs_text-export_pdf     THEN 'Export as PDF'(103)
         ELSE key ).
     ENDIF.
 

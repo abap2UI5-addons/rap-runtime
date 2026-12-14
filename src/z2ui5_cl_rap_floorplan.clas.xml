@@ -624,6 +624,12 @@
      <ENTRY>Invalid value</ENTRY>
      <LENGTH>13</LENGTH>
     </item>
+    <item>
+     <ID>I</ID>
+     <KEY>103</KEY>
+     <ENTRY>Export as PDF</ENTRY>
+     <LENGTH>13</LENGTH>
+    </item>
    </TPOOL>
   </asx:values>
  </asx:abap>

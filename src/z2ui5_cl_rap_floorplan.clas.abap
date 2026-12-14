@@ -1093,9 +1093,9 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         client      TYPE REF TO z2ui5_if_client.
 
     "! on cv_event_quick_view: the target of the association of row (a row
-    "! of is_entity) read and shown in a popover by the link - its
-    "! #QUICK_VIEW facets, else its contact data (@Semantics), else its
-    "! line item fields (added 2026-12)
+    "! of is_entity) read - its draft when it was never activated - and
+    "! shown in a popover by the link: its #QUICK_VIEW facets, else its
+    "! contact data (@Semantics), else its line item fields (added 2026-12)
     METHODS show_quick_view
       IMPORTING
         client    TYPE REF TO z2ui5_if_client
@@ -4768,15 +4768,35 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
       APPEND VALUE #( name = ls_condition-target value = |{ <lv_local> }| ) TO lt_values.
       APPEND ls_condition-target TO lt_names.
     ENDLOOP.
+    DATA(lr_target_host) = create_host( entity_name = lv_target
+                                        values      = lt_values ).
     DATA(lr_targets) = select_rows( entity_name = lv_target
                                     where       = build_key_condition( lt_names )
-                                    host        = create_host( entity_name = lv_target
-                                                               values      = lt_values )
+                                    host        = lr_target_host
                                     max_rows    = 1 ).
-    IF lr_targets IS NOT BOUND.
+    IF lr_targets IS BOUND.
+      ASSIGN lr_targets->* TO <lt_targets>.
+    ENDIF.
+    "no active record: a draft never activated, read by its keys (since
+    "2026-12)
+    IF ( <lt_targets> IS NOT ASSIGNED OR <lt_targets> IS INITIAL ) AND lr_target_host IS BOUND.
+      DATA(lr_target_keys) = create_entity_table( lv_target ).
+      IF lr_target_keys IS BOUND.
+        FIELD-SYMBOLS <lt_target_keys> TYPE STANDARD TABLE.
+        ASSIGN lr_target_keys->* TO <lt_target_keys>.
+        APPEND INITIAL LINE TO <lt_target_keys> ASSIGNING FIELD-SYMBOL(<ls_target_key>).
+        ASSIGN lr_target_host->* TO FIELD-SYMBOL(<ls_target_host>).
+        MOVE-CORRESPONDING <ls_target_host> TO <ls_target_key>.
+        lr_targets = read_drafts( entity_name = lv_target
+                                  rows        = lr_target_keys ).
+        IF lr_targets IS BOUND.
+          ASSIGN lr_targets->* TO <lt_targets>.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    IF <lt_targets> IS NOT ASSIGNED.
       RETURN.
     ENDIF.
-    ASSIGN lr_targets->* TO <lt_targets>.
     READ TABLE <lt_targets> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_target>).
     IF sy-subrc <> 0.
       RETURN.

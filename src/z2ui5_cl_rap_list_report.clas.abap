@@ -1084,16 +1084,40 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    "the quick view of a row's contact or foreign key (since 2026-12)
+    "the quick view of a row's contact or foreign key (since 2026-12) -
+    "the row as the list shows it, a draft never activated included,
+    "else read
     IF client->check_on_event( cv_event_quick_view ).
       FIELD-SYMBOLS <lt_quick_rows> TYPE STANDARD TABLE.
+      FIELD-SYMBOLS <lv_quick_key> TYPE any.
+      DATA(lt_quick_keys) = get_event_keys( client     = client
+                                            key_fields = mt_row_key
+                                            index      = 4 ).
+      IF mr_data IS BOUND.
+        ASSIGN mr_data->* TO <lt_quick_rows>.
+        LOOP AT <lt_quick_rows> ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+          DATA(lv_quick_match) = abap_true.
+          LOOP AT lt_quick_keys INTO DATA(ls_quick_key).
+            UNASSIGN <lv_quick_key>.
+            ASSIGN COMPONENT ls_quick_key-name OF STRUCTURE <ls_quick_row> TO <lv_quick_key>.
+            IF <lv_quick_key> IS NOT ASSIGNED OR condense( |{ <lv_quick_key> }| ) <> condense( ls_quick_key-value ).
+              lv_quick_match = abap_false.
+              EXIT.
+            ENDIF.
+          ENDLOOP.
+          IF lv_quick_match = abap_true AND lt_quick_keys IS NOT INITIAL.
+            show_quick_view( client    = client
+                             is_entity = ms_entity
+                             row       = <ls_quick_row> ).
+            RETURN.
+          ENDIF.
+        ENDLOOP.
+      ENDIF.
       DATA(lr_quick_rows) = select_by_keys( entity_name = mv_cds_view
-                                            keys        = get_event_keys( client     = client
-                                                                          key_fields = mt_row_key
-                                                                          index      = 4 ) ).
+                                            keys        = lt_quick_keys ).
       IF lr_quick_rows IS BOUND.
         ASSIGN lr_quick_rows->* TO <lt_quick_rows>.
-        READ TABLE <lt_quick_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+        READ TABLE <lt_quick_rows> INDEX 1 ASSIGNING <ls_quick_row>.
         IF sy-subrc = 0.
           show_quick_view( client    = client
                            is_entity = ms_entity

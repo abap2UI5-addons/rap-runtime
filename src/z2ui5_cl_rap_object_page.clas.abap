@@ -775,6 +775,23 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
       RETURNING
         VALUE(result) TYPE string_table.
 
+    "! the determine actions to run in the draft after a change - name the
+    "! field or composition that runs it, value the action (extension
+    "! get_determine_actions; since 2026-12)
+    METHODS get_determine_actions
+      RETURNING
+        VALUE(result) TYPE ty_t_name_value.
+
+    "! the determine actions changed (fields, compositions) runs, on the
+    "! draft of the record: the record read back, their messages shown -
+    "! abap_true when messages were shown (since 2026-12)
+    METHODS run_determine_actions
+      IMPORTING
+        client        TYPE REF TO z2ui5_if_client
+        changed       TYPE string_table
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
     "! a field marked for get_side_effect_fields changed: its value into
     "! the draft, the draft read back - with what its determinations
     "! changed - and the page with the children shown again
@@ -4308,6 +4325,81 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD get_determine_actions.
+    IF mo_ext IS BOUND.
+      mo_ext->get_determine_actions( EXPORTING floorplan   = mv_floorplan
+                                               entity_name = mv_entity_name
+                                     CHANGING  actions     = result ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD run_determine_actions.
+
+    FIELD-SYMBOLS <lt_determine_rows> TYPE STANDARD TABLE.
+    DATA lt_run TYPE string_table.
+    DATA lt_determine_msg TYPE string_table.
+    DATA lt_determine_details TYPE ty_t_message.
+    DATA lv_determine_failed TYPE abap_bool.
+
+    IF mv_draft = abap_false.
+      RETURN.
+    ENDIF.
+    LOOP AT get_determine_actions( ) INTO DATA(ls_determine).
+      DATA(lv_trigger) = to_upper( ls_determine-name ).
+      IF ( lv_trigger = `*` OR line_exists( changed[ table_line = lv_trigger ] ) )
+        AND NOT line_exists( lt_run[ table_line = ls_determine-value ] ).
+        APPEND ls_determine-value TO lt_run.
+      ENDIF.
+    ENDLOOP.
+    IF lt_run IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lr_determine_rows) = create_entity_table( mv_entity_name ).
+    IF lr_determine_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_determine_rows->* TO <lt_determine_rows>.
+    APPEND INITIAL LINE TO <lt_determine_rows> ASSIGNING FIELD-SYMBOL(<ls_determine_row>).
+    MOVE-CORRESPONDING ms_data->* TO <ls_determine_row>.
+
+    LOOP AT lt_run INTO DATA(lv_determine).
+      DATA(ls_determine_result) = run_action( entity_name = mv_entity_name
+                                              action      = lv_determine
+                                              rows        = lr_determine_rows
+                                              context     = ms_context
+                                              is_draft    = abap_true ).
+      APPEND LINES OF ls_determine_result-messages TO lt_determine_msg.
+      APPEND LINES OF ls_determine_result-details TO lt_determine_details.
+      IF ls_determine_result-success = abap_false.
+        lv_determine_failed = abap_true.
+      ENDIF.
+    ENDLOOP.
+
+    "what they changed
+    DATA(lr_determined) = read_own_draft( ).
+    IF lr_determined IS BOUND.
+      ASSIGN lr_determined->* TO FIELD-SYMBOL(<ls_determined>).
+      MOVE-CORRESPONDING <ls_determined> TO ms_data->*.
+      ms_data_backup->* = ms_data->*.
+    ENDIF.
+    load_permissions( ).
+
+    "affects messages: what the validations they run report
+    IF lt_determine_msg IS NOT INITIAL.
+      mt_messages = lt_determine_details.
+      show_messages( client   = client
+                     messages = lt_determine_msg
+                     type     = COND #( WHEN lv_determine_failed = abap_true THEN `error` ELSE `warning` )
+                     details  = lt_determine_details
+                     fields   = ms_entity-fields ).
+      result = abap_true.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD on_side_effect.
 
     IF mv_editable = abap_false.
@@ -4320,8 +4412,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
     "nothing changed - nothing to update (a change event without a change)
-    IF z2ui5_cl_rap_util=>get_changed_fields( row      = ms_data->*
-                                              original = ms_data_backup->* ) IS INITIAL.
+    DATA(lt_side_changed) = z2ui5_cl_rap_util=>get_changed_fields( row      = ms_data->*
+                                                                   original = ms_data_backup->* ).
+    IF lt_side_changed IS INITIAL.
       RETURN.
     ENDIF.
 
@@ -4349,6 +4442,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       ms_data_backup->* = ms_data->*.
     ENDIF.
     load_permissions( ).
+    "the determine actions the changed fields run (since 2026-12)
+    run_determine_actions( client  = client
+                           changed = lt_side_changed ).
     load_child_rows( ).
     render_page( client ).
 
@@ -4631,6 +4727,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                      fields   = ls_path-entity-fields ).
       RETURN.
     ENDIF.
+    run_determine_actions( client  = client
+                           changed = VALUE #( ( to_upper( ls_path-field-association ) ) ) ).
     load_child_rows( ).
     render_page( client ).
 
@@ -4699,6 +4797,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                      fields   = ls_path-entity-fields ).
       RETURN.
     ENDIF.
+    run_determine_actions( client  = client
+                           changed = VALUE #( ( to_upper( ls_path-field-association ) ) ) ).
     load_child_rows( ).
     render_page( client ).
 
@@ -4947,6 +5047,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                      fields   = ls_child-entity-fields ).
       RETURN.
     ENDIF.
+    run_determine_actions( client  = client
+                           changed = VALUE #( ( to_upper( ls_child-association ) ) ) ).
     load_child_rows( ).
     render_page( client ).
 
@@ -5009,6 +5111,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                        fields   = ls_child-entity-fields ).
         RETURN.
       ENDIF.
+      run_determine_actions( client  = client
+                             changed = VALUE #( ( to_upper( ls_child-association ) ) ) ).
       load_child_rows( ).
       render_page( client ).
       RETURN.

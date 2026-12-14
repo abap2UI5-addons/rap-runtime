@@ -291,7 +291,7 @@ client->nav_app_call( lo_report ).
 | `get_change_documents` | the CDS entity of the record's change documents and its filter (its field = the record's field; empty: the keys) - a read-only section "Changes" |
 | `build_search_condition` | the WHERE of a free-text search instead of the `LIKE` - e.g. the keys a HANA fuzzy search found (see "CDS List Report") |
 | `adjust_hierarchy` | the hierarchy of a tree: node and parent field, the order of the siblings, the delete mode (see "CDS Tree") |
-| `get_determine_actions` | the determine actions the object page runs in the draft after a change - name the field (or a composition, `*` any change), value the action; the BDEF source is not read (since 2026-12) |
+| `get_determine_actions` | the determine actions the object page runs in the draft after a change - name the field (or a composition, `*` any change), value the action - on top of those the object page reads from the BDEF's `side effects` where it can read the source (on-premise, through ADT; since 2026-12) |
 
 The built-in texts are German for a German logon (`sy-langu` `D`) and
 otherwise the text pool of `z2ui5_cl_rap_floorplan` (English, translatable in
@@ -430,6 +430,7 @@ the subclasses the floorplan opens (the object page, the value help).
 | --- | --- |
 | writing a database table (`write_table_row`) | DD02L, `S_TABU_NAM` and `ENQUEUE_E_TABLE` are not released: `get_capabilities` reports no table, a table is read-only, and `write_table_row` answers "read-only" - write through a RAP business object |
 | the DDL source (`DDDDLSRC`) | not released: not read; a CDS hierarchy named by `@OData.hierarchy.recursiveHierarchy` is not parsed, a tree needs `@Hierarchy.parentChild`, `@ObjectModel.hierarchy.association` or a parent association |
+| the BDEF source | no released reader of a behavior definition's `side effects`: the determine actions after a change are the extension's only (`get_determine_actions`) |
 | associations of other entity kinds | XCO describes associations for view entities and projection views here - a classic DDIC-based view, an abstract or a custom entity has none (`resolve_association` still can name them) |
 | layer of a single metadata extension | the 2305 API set gives the merged annotations of all extensions, not each extension with its layer; `merge_annotation_layers` takes single layers as soon as a release offers them |
 
@@ -767,7 +768,7 @@ Renders a Fiori-Elements-style list report for any CDS view, driven entirely by 
 - Sorting in the database - a select of the columns and a direction button, the default from `@UI.presentationVariant`; "More" loads the next rows from the database
 - Actions from `@UI.lineItem` `#FOR_ACTION` (toolbar on the selected rows, or inline per row); links and launchpad navigations from `#WITH_URL`, `#WITH_NAVIGATION_PATH`, `#WITH_INTENT_BASED_NAVIGATION` and `#FOR_INTENT_BASED_NAVIGATION`
 - Mandatory and single-value filters from `@Consumption.filter`
-- Views per user (filters, the filter fields, search, sort order, the columns - hidden, order, width -, the group field; one the default, each public or private and applied automatically or not), a columns dialog (visible, order, width, group by), and the export of every matching row as a CSV file - up to 10,000 rows
+- Views per user (filters, the filter fields, search, sort order, the columns - hidden, order, width -, the group field; one the default, each public or private and applied automatically or not), a columns dialog (visible, order, width, group by), and the export of every matching row as a CSV file or a PDF document - up to 10,000 rows
 (`cv_export_max`); a larger result is cut there, and the list says so
 - Filters by type (lists, dates, date ranges, MultiInputs with tokens), "define conditions", "adapt filters", the error state of a missing mandatory filter
 - Grouping (`@UI.presentationVariant.groupBy` or the user's group field): the rows ordered by it in the database, a group header per value
@@ -1451,8 +1452,8 @@ Display:
 - **Connected fields** (`#AS_CONNECTED_FIELDS`) by their template.
 - **Filter facets** (`purpose: #FILTER`) group the fields of adapt filters.
 
-Not done: a PDF export (the export stays CSV) and the micro charts of
-`sap.suite.ui.microchart` (SAPUI5 only).
+Not done in this round - done in the second round, below: a PDF export
+and the micro charts of `sap.suite.ui.microchart` (SAPUI5 only).
 
 Appended components: `ty_s_field_info` (`entry_type`, `entry_url`,
 `is_time_zone`, `time_zone_ref`, `value_helps`, `value_criticality`,
@@ -1473,6 +1474,62 @@ the list report's `ty_s_column` (`group`). New types: `ty_t_value_help`,
 `ty_s_alternative`/`ty_t_alternative`. New public methods of
 `z2ui5_cl_rap_util`: `is_safe_url`, `criticality_level`,
 `get_value_criticality`.
+
+### 2026-12, second round
+
+The rest of the feature showcase, 1:1 with Fiori elements wherever SAPUI5
+has the control. No signature changed: new protected steps (listed above),
+appended components and optional parameters. What still has to be clicked
+through on a system is in `docs/system-test.md` (14).
+
+- **Micro charts** on SAPUI5 (`is_sapui5`, `render_micro_chart`): a
+  `@UI.chart` is a Bullet, Radial, HarveyBall, Area, Line, Column,
+  StackedBar or Comparison micro chart - in the header, as a section and as
+  a table column - with the thresholds of its criticality calculation,
+  target, forecast, minimum and maximum, and its description. On OpenUI5 the
+  sap.m drawing of the first round stays.
+- **Chart actions**: the actions of a `@UI.chart` are buttons at the chart;
+  for a chart of an association they run on its rows (event
+  `CHART_ACTION`).
+- **Columns**: `#AS_CONNECTED_FIELDS` in the list and in child tables;
+  child tables also show `#AS_FIELDGROUP` and `#WITH_URL` cells.
+- **Time stamps** in their time zone in tables and while editing (a
+  DateTimePicker), `UTCLONG` and `@Semantics.dateTime` included
+  (`mt_stamp_input`, `apply_stamp_input`, `apply_stamp_columns`).
+- **Quick views** of a draft row and of a target that is a draft only.
+- **Tree child tables** expand and collapse per node (event
+  `CHILD_TREE_TOGGLE`).
+- **Deep action parameters**: the dialog finds the abstract entity of a
+  `deep parameter` (`z2ui5_cl_rap_util=>entity_of_type`, constructor
+  parameter `entity_name`) and sets `%CONTROL` of a parameter `with control`
+  (`apply_parameter_control`). As in Fiori elements, it asks for the fields
+  of the root.
+- **Side effects from the BDEF**: a `determine action ... executed on`
+  field, composition or `$self` runs after the change, read from the
+  `side effects { }` of the behavior - and of its base for a projection
+  with `use side effects` (`z2ui5_cl_rap_util=>parse_side_effects`,
+  `read_side_effects`; `get_side_effects`). No table holds a BDEF source:
+  on-premise `z2ui5_cl_rap_platform=>read_bdef_source` reads the ADT
+  resource of the BDEF in the own system as the current user, once per
+  BDEF. Without ADT (production systems, ABAP Cloud) the extension names
+  them, as before.
+- **Export as PDF**: the export button is a split button - a spreadsheet,
+  or from its menu a PDF document written in plain ABAP
+  (`z2ui5_cl_rap_util=>to_pdf`, event `EXPORT_PDF`, text
+  `cs_text-export_pdf`).
+
+Appended components: `ty_s_field_info` (`datapoint_forecast_field`,
+`datapoint_min_value`, `is_timestamp`), `ty_s_crit_calc`
+(`deviation_low_field`, `tolerance_low_field`, `tolerance_high_field`,
+`deviation_high_field`), `ty_s_chart` (`description`, `actions`), the
+floorplan's `cs_text` (`export_pdf`), the object page's `cs_event`
+(`chart_action`, `child_tree_toggle`) and `cs_row_flag` (`expand`,
+`hidden`), the list report's `cs_event` (`export_pdf`) and `cs_row_column`
+(`stamp_prefix`). New types: `ty_s_side_effect`/`ty_t_side_effect`,
+`ty_s_bdef_side_effects`, the floorplan's
+`ty_s_stamp_input`/`ty_t_stamp_input`. New public methods of
+`z2ui5_cl_rap_util`: `resolve_crit_calc`, `entity_of_type`,
+`parse_side_effects`, `read_side_effects`, `read_bdef_source`, `to_pdf`.
 
 ## Development
 

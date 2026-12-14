@@ -623,18 +623,21 @@ Most sections carry a search term `#...` in their label - the items below
 name them.
 
 - [ ] list: `#DataPointRatingTable` stars, `#DataPointProgressTable`
-      progress, `#BulletMicroChartTable` / `#RadialMicroChartTable` as a
-      progress against the target, `#ContactInLineItem` a link with the
+      progress, `#BulletMicroChartTable` / `#RadialMicroChartTable` as
+      micro charts on SAPUI5 (as a progress against the target on
+      OpenUI5), `#ConnectedFieldsTable` "value / target", `#ContactInLineItem` a link with the
       contact's popover, `#WithActionInLineItem` runs the action on the row,
       the file column downloads; adapt filters shows the groups
       `#FilterGrouping`
 - [ ] header: `#HeaderFacet` data point, `#HeaderCollectionFacet` blocks
       with `#HeaderFieldGroup`, `#DataPointRating`, `#DataPointProgress`,
       `#AddressFacet` (street, zip code, city, country of `_Contact`), the
-      charts (`#BulletMicroChart`, `#RadialMicroChart`, `#HarveyMicroChart`
-      as progress; `#AreaMicroChart`, `#LineMicroChart`, `#ColumnMicroChart`,
-      `#StackedBarMicroChart`, `#ComparisonMicroChart` as bars per row of
-      `_Chart`), `#ContactInHeader` opens the contact
+      charts on SAPUI5 as micro charts (`#BulletMicroChart` with its
+      thresholds, `#RadialMicroChart`, `#HarveyMicroChart`;
+      `#AreaMicroChart`, `#LineMicroChart`, `#ColumnMicroChart`,
+      `#StackedBarMicroChart`, `#ComparisonMicroChart` over the rows of
+      `_Chart`) - on OpenUI5 as progress and bars; `#ContactInHeader` opens
+      the contact
 - [ ] `#NestedTabs`: the collection `#OPSection` with three titled blocks,
       `#DatapointHidden` (Email and Telephone as `mailto:`/`tel:` links;
       hidden when the record's `UpdateHidden` is set), `#TimeAndDate` with
@@ -650,9 +653,23 @@ name them.
       country opens the quick view of `_Country` if `I_Country` has one
 - [ ] `#RAPTreeviewSection`: the folders as an indented tree
 - [ ] `#OPHeaderAction` in the header, `#OPDetermineAction` in the footer;
-      the side effects `#SideEffectsSection` refresh the fields - the
-      determine actions only with `get_determine_actions` of an extension
-      (the BDEF is not read)
+      the side effects `#SideEffectsSection` refresh the fields
+- [ ] (second round) the BDEF is read through ADT: changing `ValidTo` in a
+      draft runs `validateDate` and shows its message; adding or deleting a
+      child row runs `updateTimes` (`TotalPieces` changes) - without an
+      extension. Also as a user without ADT authorization: no error, the
+      determine actions just do not run
+- [ ] (second round) the micro chart sections: their actions are buttons
+      at the chart (`updateChart` of `_Chart` if `#ChartSection` is enabled)
+- [ ] (second round) `#OPTable` of the tree `_Child`: a node collapses and
+      expands with its button
+- [ ] (second round) a time stamp in edit mode is a date-time picker in the
+      zone of its time zone field; the saved value is UTC; the list shows
+      it in that zone as well
+- [ ] (second round) a list row that is a draft only opens its quick view
+- [ ] (second round) the list's export menu: Export as PDF downloads a PDF
+      with the visible columns, umlauts and the euro sign right, the header
+      on every page
 - [ ] create: the defaults of `GetDefaultsForCreate`; a child row added
       takes those of its association's default function
 - [ ] the collective value help of the country (`/DMO/FSA_D_CountryCVH`)
@@ -662,12 +679,15 @@ name them.
 To clarify on a system - written from the samples, not verified:
 
 - [ ] the action `overwriteTimezone` has a deep parameter
-      (`/DMO/FSA_D_OverwriteTimezoneP` with a BDEF of its own): the action
-      dialog shows its flat fields only - note what happens
+      (`/DMO/FSA_D_OverwriteTimezoneP` with a BDEF of its own): the dialog
+      shows its fields (`sap_timezone` mandatory, its value help fills
+      `iana_timezone`) and the action changes the record's time zone - if
+      the dialog is empty, note the absolute name of the `%PARAM` type
 - [ ] the static action `updateChart` of `_Chart` (an action of a chart,
       `#ChartSection` is commented out in the sample): not offered
 - [ ] the section `#RecommendedDataTypesSection`: each data type shows (UUID,
-      decimals, dates, times, time stamps, booleans, strings) - note one that
-      does not
+      decimals, dates, times, time stamps - `TypeDecTime` (DEC 21,7 with
+      `@Semantics.dateTime`) and `UTCLONG` as time stamps -, booleans,
+      strings) - note one that does not
 - [ ] CDS simple types (`define type`): the label and the value help of a
       field typed with one arrive

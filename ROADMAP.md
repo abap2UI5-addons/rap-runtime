@@ -20,7 +20,9 @@ test again per release.
 3. **The etag master field of the BDEF**: the optimistic check compares the
    local last-changed field, not the field the BDEF names as `etag master` -
    no table to read a BDEF source from is known here, and `GET PERMISSIONS`
-   does not report it.
+   does not report it. Since 2026-12 (second round) the side effects read
+   the source on-premise through ADT (`z2ui5_cl_rap_platform=>read_bdef_source`)
+   - the etag master could come from there as well, not done yet.
 4. **Drafts that were never activated**: since 2026-12 the list report
    shows the user's own on top - those the object page opened on this
    system (`z2ui5_t_31`, `~NEW_DRAFTS`), not another user's, and not one
@@ -39,12 +41,13 @@ test again per release.
    shows its list), offers no full-screen button of its own (the layout's
    arrows resize) and needs `z2ui5_cl_rap_fcl_client` extended when the
    pinned core's `z2ui5_if_client` grows.
-6. **Microcharts** (`sap.suite.ui.microchart`) for the chart cards, the
-   object page's `#CHART_REFERENCE` and the `#AS_CHART` columns (2026-12) -
-   they draw with `sap.m` (progress indicators, a bar per row), because the
-   microchart library is SAPUI5 only and the view gate renders with OpenUI5.
-   A PDF export (Fiori's "Export as PDF") is not planned either; the export
-   is CSV.
+6. **Microcharts** (`sap.suite.ui.microchart`) - **done** (2026-12, second
+   round) on SAPUI5 for the object page's `#CHART_REFERENCE` and the
+   `#AS_CHART` columns; on OpenUI5 they still draw with `sap.m`. The chart
+   cards of the overview page still draw with `sap.m`. The view gate renders
+   with OpenUI5 and the unit run cannot render a view, so the micro chart
+   views are checked against the SAPUI5 API (1.154) by hand only. The PDF
+   export is **done** as well (2026-12, second round).
 7. **What the list's personalisation cannot do yet** (the qualified
    `@UI.lineItem` of a presentation variant, the former item 7, is done):
    a group header shows the group's value only - "Label: value" needs a
@@ -90,8 +93,11 @@ test again per release.
     `READ ENTITIES BY` association, whose derived type names are unverified
     (docs/system-test.md, 4a); without draft the children are written after
     the record, each in its own commit, not in one LUW with it; the BDEF's
-    `side effects` are not read (no table holds a BDEF source) - the fields
-    are configured (`get_side_effect_fields`).
+    `side effects` are read on-premise through ADT only (2026-12, second
+    round: their determine actions run - which fields a side effect affects
+    does not matter, every change reads the whole draft again); without ADT
+    the fields and determine actions are configured
+    (`get_side_effect_fields`, `get_determine_actions`).
 
 14. **What ABAP Cloud cannot do yet** (2026-10, third round - the XCO
     reader is written, not run): everything in it is unverified until an
@@ -162,20 +168,29 @@ like the others - is still the better one; the classes go when it lands.
 16. **Open from the 2026-12 round** (the SAP samples RAP Generator and
     Fiori feature showcase, docs/system-test.md 13 and 14 - all of it
     unverified on a system):
-    - the BDEF is still not read: determine actions as side effects are
-      configured by an extension (`get_determine_actions`), not taken from
-      `side effects { determine action ... }`
-    - a deep action parameter (`overwriteTimezone` of the showcase) and a
-      static action of a chart: not offered
-    - the quick view reads the active record (a draft only row of the list
-      opens none); a facet `hidden` path other than `IsActiveEntity` is
-      evaluated against the record, not per row
-    - a time stamp is shown in its time zone on the object page only (not
-      in tables, not while editing), a `UTCLONG` not at all
-    - `#AS_CONNECTED_FIELDS` and `#AS_DATAPOINT` are field group entries of
-      the object page only; a tree child table is indented, not collapsible
+    - the BDEF source is read through the ADT resource of the own system
+      (2026-12, second round): whether a production system without ADT, a
+      user without ADT authorization and a namespaced BDEF answer as
+      expected is unverified; ABAP Cloud has no reader - there the
+      extension still names the determine actions
+    - a deep action parameter: the dialog takes the abstract entity from
+      the derived type's absolute name (`\ENTITY=`) - the name RAP gives
+      the type of a `STRUCTURE FOR HIERARCHY` is unverified; its children
+      are not asked for, as in Fiori elements
+    - a facet `hidden` path other than `IsActiveEntity` is evaluated against
+      the record, not per row
+    - `#AS_DATAPOINT` is a field group entry of the object page only
 
 ## Done
+
+### 2026-12, second round: the rest of the feature showcase
+
+Everything listed in README "Changes", 2026-12, second round: micro charts
+on SAPUI5, chart actions, `#AS_CONNECTED_FIELDS` columns, time stamps in
+their zone in tables and while editing (`UTCLONG`, `@Semantics.dateTime`),
+quick views of drafts, collapsible tree child tables, deep action
+parameters, determine actions from the BDEF's side effects (on-premise) and
+the PDF export.
 
 ### 2026-12, the SAP samples
 

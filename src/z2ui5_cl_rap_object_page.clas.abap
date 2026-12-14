@@ -495,6 +495,14 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! the target of a #WITH_URL entry: the value of the field its url
+    "! names, empty when there is none or it is no safe link (since 2026-12)
+    METHODS get_entry_url
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE string.
+
     METHODS format_value
       IMPORTING
         is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
@@ -2837,6 +2845,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_crit_repr = ls_ident-crit_representation.
         ls_field-entry_importance = ls_ident-importance.
         ls_field-entry_hidden = ls_ident-hidden.
+        ls_field-entry_type = ls_ident-type.
+        ls_field-entry_url = ls_ident-url.
       ENDIF.
       IF ms_data IS BOUND AND is_hidden_by_annotation( value = ls_field-entry_hidden
                                                        row   = ms_data->* ) = abap_true.
@@ -2882,6 +2892,24 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           result = <lv_crit>.
         CATCH cx_root ##NO_HANDLER.
       ENDTRY.
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD get_entry_url.
+    "#WITH_URL: the target is the value of another field of the record;
+    "an empty value or a script leaves the field a plain text
+    FIELD-SYMBOLS <lv_url> TYPE any.
+    IF is_field-entry_type <> `WITH_URL` OR is_field-entry_url IS INITIAL.
+      RETURN.
+    ENDIF.
+    ASSIGN COMPONENT is_field-entry_url OF STRUCTURE ms_data->* TO <lv_url>.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    DATA(lv_url) = condense( CONV string( <lv_url> ) ).
+    IF z2ui5_cl_rap_util=>is_safe_url( lv_url ) = abap_true.
+      result = lv_url.
     ENDIF.
   ENDMETHOD.
 
@@ -3241,15 +3269,37 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         DATA(lt_group) = z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ms_entity-fields
                                                                     qualifier = ls_facet-target_qualifier ).
         LOOP AT lt_group INTO DATA(ls_field).
-          lo_block->ele( `HBox`
-              )->tag( `Label`
-                  )->a( n = `text`
-                        t = |{ ls_field-label }:|
-                  )->a( n = `class`
-                        v = `sapUiTinyMarginEnd`
-              )->tag( `Text`
-                  )->a( n = `text`
-                        t = get_display_text( ls_field ) ).
+          "the entry of this group: hidden per record, a link (since
+          "2026-12)
+          READ TABLE ls_field-field_groups INTO DATA(ls_header_entry)
+            WITH KEY qualifier = ls_facet-target_qualifier.
+          IF sy-subrc = 0.
+            IF is_hidden_by_annotation( value = ls_header_entry-hidden
+                                        row   = ms_data->* ) = abap_true.
+              CONTINUE.
+            ENDIF.
+            ls_field-entry_type = ls_header_entry-type.
+            ls_field-entry_url = ls_header_entry-url.
+          ENDIF.
+          DATA(lo_header_line) = lo_block->ele( `HBox` ).
+          lo_header_line->tag( `Label`
+              )->a( n = `text`
+                    t = |{ ls_field-label }:|
+              )->a( n = `class`
+                    v = `sapUiTinyMarginEnd` ).
+          IF get_entry_url( ls_field ) IS NOT INITIAL.
+            lo_header_line->tag( `Link`
+                )->a( n = `text`
+                      t = get_display_text( ls_field )
+                )->a( n = `href`
+                      t = get_entry_url( ls_field )
+                )->a( n = `target`
+                      v = `_blank` ).
+          ELSE.
+            lo_header_line->tag( `Text`
+                )->a( n = `text`
+                      t = get_display_text( ls_field ) ).
+          ENDIF.
         ENDLOOP.
       ENDIF.
 
@@ -3646,6 +3696,8 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_crit_repr = ls_group-crit_representation.
         ls_field-entry_importance = ls_group-importance.
         ls_field-entry_hidden = ls_group-hidden.
+        ls_field-entry_type = ls_group-type.
+        ls_field-entry_url = ls_group-url.
         IF is_hidden_by_annotation( value = ls_field-entry_hidden
                                     row   = ms_data->* ) = abap_true.
           CONTINUE.
@@ -3785,6 +3837,16 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                              value        = <field>
                              record       = ms_data->*
                              editable     = abap_false ).
+
+        "#WITH_URL -> a link to the URL in another field (since 2026-12)
+        ELSEIF get_entry_url( ls_field ) IS NOT INITIAL.
+          lo_form->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `href`
+                    t = get_entry_url( ls_field )
+              )->a( n = `target`
+                    v = `_blank` ).
 
         "the criticality of the @UI.fieldGroup / @UI.identification entry
         "-> ObjectStatus with its icon unless #WITHOUT_ICON (since 2026-10,

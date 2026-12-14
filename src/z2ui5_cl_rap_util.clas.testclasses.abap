@@ -35,6 +35,8 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS label_fallback            FOR TESTING RAISING cx_static_check.
     METHODS prefix_is_not_a_match     FOR TESTING RAISING cx_static_check.
     METHODS strip_quotes              FOR TESTING RAISING cx_static_check.
+    METHODS field_group_with_url      FOR TESTING RAISING cx_static_check.
+    METHODS safe_url                  FOR TESTING RAISING cx_static_check.
     METHODS json_escape               FOR TESTING RAISING cx_static_check.
     METHODS admin_fields              FOR TESTING RAISING cx_static_check.
     METHODS consumption_filter        FOR TESTING RAISING cx_static_check.
@@ -343,6 +345,35 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `abc` act = z2ui5_cl_rap_util=>strip_quotes( ` 'abc' ` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `#HIGH` act = z2ui5_cl_rap_util=>strip_quotes( `#HIGH` ) ).
     cl_abap_unit_assert=>assert_initial( z2ui5_cl_rap_util=>strip_quotes( `` ) ).
+
+  ENDMETHOD.
+
+
+  METHOD field_group_with_url.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYNAME` key = `UI.FIELDGROUP$1$.QUALIFIER` value = `'General'` )
+      ( element = `AGENCYNAME` key = `UI.FIELDGROUP$1$.TYPE`      value = `#WITH_URL` )
+      ( element = `AGENCYNAME` key = `UI.FIELDGROUP$1$.URL`       value = `'AdtLink'` ) ) ).
+
+    DATA(ls_field) = field( `AGENCYNAME` ).
+    cl_abap_unit_assert=>assert_equals( exp = `WITH_URL` act = ls_field-field_groups[ 1 ]-type ).
+    cl_abap_unit_assert=>assert_equals( exp = `ADTLINK`  act = ls_field-field_groups[ 1 ]-url ).
+
+  ENDMETHOD.
+
+
+  METHOD safe_url.
+
+    cl_abap_unit_assert=>assert_true( z2ui5_cl_rap_util=>is_safe_url( `https://sap.com` ) ).
+    " the generator links into ADT
+    cl_abap_unit_assert=>assert_true( z2ui5_cl_rap_util=>is_safe_url( `adt://A4H/sap/bc/adt/ddic/ddl/sources/zi_travel` ) ).
+    cl_abap_unit_assert=>assert_true( z2ui5_cl_rap_util=>is_safe_url( `/sap/bc/ui2/flp` ) ).
+    cl_abap_unit_assert=>assert_false( z2ui5_cl_rap_util=>is_safe_url( `` ) ).
+    cl_abap_unit_assert=>assert_false( z2ui5_cl_rap_util=>is_safe_url( `javascript:alert(1)` ) ).
+    cl_abap_unit_assert=>assert_false( z2ui5_cl_rap_util=>is_safe_url( ` JavaScript :alert(1)` ) ).
+    cl_abap_unit_assert=>assert_false( z2ui5_cl_rap_util=>is_safe_url( `data:text/html,x` ) ).
+    cl_abap_unit_assert=>assert_false( z2ui5_cl_rap_util=>is_safe_url( `VBScript:x` ) ).
 
   ENDMETHOD.
 

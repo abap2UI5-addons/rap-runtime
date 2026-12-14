@@ -108,6 +108,10 @@ CLASS z2ui5_cl_rap_util DEFINITION
         crit_representation TYPE string,
         importance          TYPE string,
         hidden              TYPE string,
+        "added 2026-12: the entry's type without # (WITH_URL, ...) and the
+        "field that holds its URL (url, upper case)
+        type                TYPE string,
+        url                 TYPE string,
       END OF ty_s_field_group.
 
     TYPES ty_t_field_group TYPE STANDARD TABLE OF ty_s_field_group WITH DEFAULT KEY.
@@ -283,6 +287,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "SSTRING) - a LOB, which ABAP SQL neither UPPERs nor LIKEs, so it
         "is not searched; set where the DDIC field list is read (on premise)
         is_lob_string             TYPE abap_bool,
+        "added 2026-12: the type and the URL field of the @UI.fieldGroup /
+        "@UI.identification entry the field is shown by (set by the object
+        "page, like entry_criticality) - #WITH_URL a link
+        entry_type                TYPE string,
+        entry_url                 TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -1620,6 +1629,15 @@ CLASS z2ui5_cl_rap_util DEFINITION
         qualifier     TYPE string OPTIONAL
       RETURNING
         VALUE(result) TYPE ty_t_field_info.
+
+    "! a URL a record holds may be a link's target: not empty and not a
+    "! script (javascript:, vbscript:, data:) - a link is a click away from
+    "! running it (since 2026-12)
+    CLASS-METHODS is_safe_url
+      IMPORTING
+        url           TYPE string
+      RETURNING
+        VALUE(result) TYPE abap_bool.
 
     "! the binding that maps a criticality field (0-3, 5) to what kind
     "! needs: STATE a sap.ui.core.ValueState (5 Information), ICON the icon
@@ -6351,6 +6369,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     cs_entry-hidden = hidden_value( get_entry_value( it_entries = it_entries
                                                      idx        = idx
                                                      prop       = `HIDDEN` ) ).
+    cs_entry-type = to_upper( replace( val  = strip_quotes( get_entry_value( it_entries = it_entries
+                                                                            idx        = idx
+                                                                            prop       = `TYPE` ) )
+                                       sub  = `#`
+                                       with = `` ) ).
+    cs_entry-url = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
+                                                            idx        = idx
+                                                            prop       = `URL` ) ) ).
 
   ENDMETHOD.
 
@@ -6742,6 +6768,21 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     ENDLOOP.
     SORT result STABLE BY line_item_pos.
 
+  ENDMETHOD.
+
+
+  METHOD is_safe_url.
+    "the scheme as a browser reads it: blanks and control characters
+    "inside it do not count
+    DATA(lv_url) = to_lower( url ).
+    REPLACE ALL OCCURRENCES OF ` ` IN lv_url WITH ``.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>horizontal_tab IN lv_url WITH ``.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>newline IN lv_url WITH ``.
+    REPLACE ALL OCCURRENCES OF cl_abap_char_utilities=>cr_lf(1) IN lv_url WITH ``.
+    IF lv_url IS INITIAL.
+      RETURN.
+    ENDIF.
+    result = xsdbool( NOT ( lv_url CP `javascript:*` OR lv_url CP `vbscript:*` OR lv_url CP `data:*` ) ).
   ENDMETHOD.
 
 

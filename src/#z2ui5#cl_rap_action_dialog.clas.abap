@@ -155,7 +155,8 @@ CLASS /z2ui5/cl_rap_action_dialog IMPLEMENTATION.
       ENDIF.
       apply_default_values( ).
       apply_mandatory_parameters( ).
-      prepare_value_lists( ms_entity-fields ).
+      prepare_value_lists( it_fields = ms_entity-fields
+                           record    = ms_cds->* ).
       render_action_dialog( client ).
       RETURN.
     ENDIF.

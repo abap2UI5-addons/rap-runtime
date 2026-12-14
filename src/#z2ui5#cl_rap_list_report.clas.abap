@@ -133,6 +133,9 @@ CLASS /z2ui5/cl_rap_list_report DEFINITION
         visible TYPE abap_bool,
         "added 2026-10, third round: the column's width (a CSS size)
         width   TYPE string,
+        "added 2026-12: adapt filters - the #FILTER facet (its target
+        "qualifier) the field is in, empty for the basic group
+        group   TYPE string,
       END OF ty_s_column.
 
     TYPES ty_t_column TYPE STANDARD TABLE OF ty_s_column WITH EMPTY KEY.
@@ -465,6 +468,15 @@ CLASS /z2ui5/cl_rap_list_report DEFINITION
     "! methods below)
     METHODS apply_row_states.
 
+    "! the user's drafts without an active record (z2ui5_cl_rap_variant=>
+    "! read_new_drafts) on top of the rows read, while the list is not
+    "! restricted by a filter, a search or a view - the SELECT does not
+    "! find them. Those activated or discarded since are no longer kept
+    "! (since 2026-12)
+    METHODS add_new_drafts
+      IMPORTING
+        where TYPE string.
+
     "! the draft status of the rows of data: from the draft fields the
     "! entity has (HASDRAFTENTITY, DRAFTENTITYLASTCHANGEDBY), else from
     "! their drafts read back - another user's by who changed it last
@@ -653,6 +665,15 @@ CLASS /z2ui5/cl_rap_list_report DEFINITION
     METHODS render_adapt_popup
       IMPORTING
         client TYPE REF TO /z2ui5/if_client.
+
+    "! the group of a field in adapt filters: the target qualifier of the
+    "! first @UI.facet with purpose #FILTER whose field group has the field
+    "! - empty for none (added 2026-12)
+    METHODS get_filter_group
+      IMPORTING
+        is_field      TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! the fields adapt filters offers: visible, no virtual element, no file
     METHODS get_adaptable_fields
@@ -1038,6 +1059,34 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    "the file of a row - the list does not hold it (since 2026-12)
+    IF client->check_on_event( cv_event_row_download ).
+      download_row_file( client      = client
+                         entity_name = mv_cds_view
+                         it_fields   = ms_entity-fields
+                         key_fields  = mt_row_key ).
+      RETURN.
+    ENDIF.
+
+    "the quick view of a row's contact or foreign key (since 2026-12)
+    IF client->check_on_event( cv_event_quick_view ).
+      FIELD-SYMBOLS <lt_quick_rows> TYPE STANDARD TABLE.
+      DATA(lr_quick_rows) = select_by_keys( entity_name = mv_cds_view
+                                            keys        = get_event_keys( client     = client
+                                                                          key_fields = mt_row_key
+                                                                          index      = 4 ) ).
+      IF lr_quick_rows IS BOUND.
+        ASSIGN lr_quick_rows->* TO <lt_quick_rows>.
+        READ TABLE <lt_quick_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+        IF sy-subrc = 0.
+          show_quick_view( client    = client
+                           is_entity = ms_entity
+                           row       = <ls_quick_row> ).
+        ENDIF.
+      ENDIF.
+      RETURN.
+    ENDIF.
+
     IF client->check_on_navigated( ).
       on_navigated( client ).
       RETURN.
@@ -1156,6 +1205,7 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
       FIELD-SYMBOLS <lt_data> TYPE STANDARD TABLE.
       ASSIGN mr_data->* TO <lt_data>.
       mv_more = xsdbool( lv_count > lines( <lt_data> ) ).
+      add_new_drafts( lv_where ).
       "the files stay on the server - the object page reads them (since
       "2026-10, third round)
       /z2ui5/cl_rap_util=>clear_large_objects( data      = mr_data
@@ -2130,6 +2180,11 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
     mv_pending_action = client->get_event_arg( ).
     DATA(lt_offered) = get_line_item_actions( abap_false ).
     APPEND LINES OF get_line_item_actions( abap_true ) TO lt_offered.
+    "the action of a #WITH_ACTION column (since 2026-12)
+    LOOP AT ms_entity-fields INTO DATA(ls_with_column) WHERE line_item_action IS NOT INITIAL.
+      APPEND VALUE #( name  = ls_with_column-line_item_action
+                      label = ls_with_column-line_item_label ) TO lt_offered.
+    ENDLOOP.
     IF NOT line_exists( lt_offered[ name = mv_pending_action ] ).
       CLEAR mv_pending_action.
       RETURN.
@@ -2940,6 +2995,53 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
                                    ELSE |\{{ ls_group_field-name }\}| ) ).
       ENDLOOP.
 
+    "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
+    ELSEIF is_col-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( is_col ) = abap_true.
+      render_data_point_cell( io_cells = lo_cell
+                              is_field = is_col ).
+
+    "#AS_CONTACT, or a foreign key whose target has a quick view -> a link
+    "that opens it (since 2026-12)
+    ELSEIF client IS BOUND AND mt_row_key IS NOT INITIAL
+      AND ( is_col-line_item_contact IS NOT INITIAL
+            OR ( is_col-foreign_key_assoc IS NOT INITIAL
+                 AND has_quick_view( is_entity   = ms_entity
+                                     association = is_col-foreign_key_assoc ) = abap_true ) ).
+      DATA(lt_quick_arg) = VALUE string_table( ).
+      LOOP AT mt_row_key INTO DATA(lv_quick_key).
+        APPEND `${` && lv_quick_key && `}` TO lt_quick_arg.
+      ENDLOOP.
+      render_quick_view_link( io_parent   = lo_cell
+                              text        = COND string( WHEN lv_has_text = abap_false THEN lv_path
+                                                         WHEN is_col-text_arrangement = `TEXT_ONLY`
+                                                         THEN |\{{ ls_cell-text_element }\}|
+                                                         WHEN is_col-text_arrangement = `TEXT_LAST`
+                                                         THEN |{ lv_path } (\{{ ls_cell-text_element }\})|
+                                                         WHEN is_col-text_arrangement = `TEXT_SEPARATE`
+                                                         THEN lv_path
+                                                         ELSE |\{{ ls_cell-text_element }\} ({ lv_path })| )
+                              is_binding  = abap_true
+                              entity_name = mv_cds_view
+                              association = COND #( WHEN is_col-line_item_contact IS NOT INITIAL
+                                                    THEN is_col-line_item_contact
+                                                    ELSE is_col-foreign_key_assoc )
+                              key_args    = lt_quick_arg
+                              client      = client ).
+
+    "an e-mail address or a phone number -> mailto: or tel: (since 2026-12)
+    ELSEIF is_col-semantics_kind = `EMAIL` OR is_col-semantics_kind = `PHONE`.
+      lo_cell->tag( `Link`
+          )->a( n = `text`
+                v = lv_path
+          )->a( n = `href`
+                v = COND string( WHEN is_col-semantics_kind = `EMAIL` THEN |mailto:{ lv_path }| ELSE |tel:{ lv_path }| ) ).
+
+    "#AS_CHART -> its measure against the target (since 2026-12)
+    ELSEIF is_col-line_item_type = `AS_CHART`.
+      render_chart_cell( io_cells  = lo_cell
+                         is_field  = is_col
+                         is_entity = ms_entity ).
+
     "#WITH_URL -> a link to the URL in another field
     ELSEIF is_col-line_item_type = `WITH_URL` AND is_col-line_item_url IS NOT INITIAL
       AND line_exists( ms_entity-fields[ name = is_col-line_item_url ] ).
@@ -2950,6 +3052,29 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
                 v = |\{{ is_col-line_item_url }\}|
           )->a( n = `target`
                 v = `_blank` ).
+
+    "@Semantics.largeObject -> a link that downloads the row's file (since
+    "2026-12)
+    ELSEIF is_col-is_large_object = abap_true AND client IS BOUND AND mt_row_key IS NOT INITIAL.
+      render_file_cell( io_cells    = lo_cell
+                        is_field    = is_col
+                        entity_name = mv_cds_view
+                        key_fields  = mt_row_key
+                        client      = client ).
+
+    "#WITH_ACTION -> a link that runs the action on the row (since 2026-12)
+    ELSEIF is_col-line_item_type = `WITH_ACTION` AND is_col-line_item_action IS NOT INITIAL
+      AND client IS BOUND AND mt_row_key IS NOT INITIAL AND ms_caps-is_rap_bo = abap_true.
+      DATA(lt_with_arg) = VALUE string_table( ( is_col-line_item_action ) ).
+      LOOP AT mt_row_key INTO DATA(lv_with_key).
+        APPEND `${` && lv_with_key && `}` TO lt_with_arg.
+      ENDLOOP.
+      lo_cell->tag( `Link`
+          )->a( n = `text`
+                v = COND string( WHEN lv_has_text = abap_true THEN |\{{ ls_cell-text_element }\} ({ lv_path })| ELSE lv_path )
+          )->a( n = `press`
+                v = client->_event( val   = cs_event-inline_action
+                                    t_arg = lt_with_arg ) ).
 
     "#WITH_NAVIGATION_PATH -> the object page of the associated record
     ELSEIF is_col-line_item_type = `WITH_NAVIGATION_PATH` AND is_col-line_item_target IS NOT INITIAL
@@ -3153,6 +3278,103 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
     ENDIF.
 
     update_action_state( ).
+
+  ENDMETHOD.
+
+
+  METHOD add_new_drafts.
+
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_hosts> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_drafts> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_has_draft> TYPE any.
+    DATA lt_active_keys TYPE string_table.
+    DATA lt_found_keys TYPE string_table.
+    DATA lt_gone TYPE /z2ui5/cl_rap_variant=>ty_t_draft_keys.
+
+    IF mv_is_draft_bo = abap_false OR mr_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    "not restricted - or by the editing status own drafts only
+    DATA(lv_status) = to_upper( mv_editing_status ).
+    IF NOT ( lv_status IS INITIAL OR lv_status = /z2ui5/cl_rap_util=>cs_editing_status-all
+          OR lv_status = /z2ui5/cl_rap_util=>cs_editing_status-own_draft ).
+      RETURN.
+    ENDIF.
+    DATA(lv_status_where) = get_editing_status_where( ).
+    IF NOT ( where IS INITIAL OR ( lv_status_where IS NOT INITIAL AND where = |( { lv_status_where } )| ) ).
+      RETURN.
+    ENDIF.
+    DATA(lt_new) = /z2ui5/cl_rap_variant=>read_new_drafts( mv_cds_view ).
+    IF lt_new IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    "the drafts, read back by their keys
+    DATA(lr_hosts) = create_entity_table( mv_cds_view ).
+    IF lr_hosts IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_hosts->* TO <lt_hosts>.
+    LOOP AT lt_new INTO DATA(lt_new_keys).
+      DATA(lr_new_host) = create_host( entity_name = mv_cds_view
+                                       values      = lt_new_keys ).
+      IF lr_new_host IS NOT BOUND.
+        APPEND lt_new_keys TO lt_gone.
+        CONTINUE.
+      ENDIF.
+      ASSIGN lr_new_host->* TO FIELD-SYMBOL(<ls_new_host>).
+      APPEND INITIAL LINE TO <lt_hosts> ASSIGNING FIELD-SYMBOL(<ls_host_line>).
+      MOVE-CORRESPONDING <ls_new_host> TO <ls_host_line>.
+    ENDLOOP.
+    DATA(lr_drafts) = read_drafts( entity_name = mv_cds_view
+                                   rows        = lr_hosts ).
+    IF lr_drafts IS NOT BOUND.
+      "the drafts could not be read - kept for the next time
+      RETURN.
+    ENDIF.
+    ASSIGN lr_drafts->* TO <lt_drafts>.
+
+    ASSIGN mr_data->* TO <lt_rows>.
+    LOOP AT <lt_rows> ASSIGNING FIELD-SYMBOL(<ls_active>).
+      APPEND concat_lines_of( table = VALUE string_table(
+        FOR ls_a IN get_keys_of_row( entity_name = mv_cds_view row = <ls_active> ) ( ls_a-value ) ) sep = `|` )
+        TO lt_active_keys.
+    ENDLOOP.
+    DATA(lv_added) = 0.
+    LOOP AT <lt_drafts> ASSIGNING FIELD-SYMBOL(<ls_new_draft>).
+      DATA(lv_new_key) = concat_lines_of( table = VALUE string_table(
+        FOR ls_d IN get_keys_of_row( entity_name = mv_cds_view row = <ls_new_draft> ) ( ls_d-value ) ) sep = `|` ).
+      APPEND lv_new_key TO lt_found_keys.
+      "activated meanwhile: the list has it
+      IF line_exists( lt_active_keys[ table_line = lv_new_key ] ).
+        CONTINUE.
+      ENDIF.
+      INSERT INITIAL LINE INTO <lt_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_new_row>).
+      MOVE-CORRESPONDING <ls_new_draft> TO <ls_new_row>.
+      UNASSIGN <lv_has_draft>.
+      ASSIGN COMPONENT `HASDRAFTENTITY` OF STRUCTURE <ls_new_row> TO <lv_has_draft>.
+      IF <lv_has_draft> IS ASSIGNED.
+        <lv_has_draft> = abap_true.
+      ENDIF.
+      lv_added = lv_added + 1.
+    ENDLOOP.
+    mv_count = |{ CONV i( mv_count ) + lv_added }|.
+
+    "activated or discarded: no longer kept
+    LOOP AT <lt_hosts> ASSIGNING FIELD-SYMBOL(<ls_kept_host>).
+      DATA(lv_kept_key) = concat_lines_of( table = VALUE string_table(
+        FOR ls_h IN get_keys_of_row( entity_name = mv_cds_view row = <ls_kept_host> ) ( ls_h-value ) ) sep = `|` ).
+      IF NOT line_exists( lt_found_keys[ table_line = lv_kept_key ] )
+        OR line_exists( lt_active_keys[ table_line = lv_kept_key ] ).
+        APPEND get_keys_of_row( entity_name = mv_cds_view
+                                row         = <ls_kept_host> ) TO lt_gone.
+      ENDIF.
+    ENDLOOP.
+    IF lt_gone IS NOT INITIAL.
+      /z2ui5/cl_rap_variant=>forget_new_drafts( entity_name = mv_cds_view
+                                               drafts      = lt_gone ).
+    ENDIF.
 
   ENDMETHOD.
 
@@ -3599,7 +3821,8 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
         LOOP AT get_adaptable_fields( ) INTO DATA(ls_adapt).
           APPEND VALUE #( name    = ls_adapt-name
                           label   = ls_adapt-label
-                          visible = xsdbool( line_exists( mt_filter[ name = ls_adapt-name ] ) ) ) TO mt_adapt.
+                          visible = xsdbool( line_exists( mt_filter[ name = ls_adapt-name ] ) )
+                          group   = get_filter_group( ls_adapt ) ) TO mt_adapt.
         ENDLOOP.
         render_adapt_popup( client ).
 
@@ -3754,17 +3977,51 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
             )->a( n = `contentWidth`
                   v = `25rem` ).
 
-    lo_dialog->ele( `content`
-        )->ele( `List`
+    "the groups of the #FILTER facets: a list each, the fields in none
+    "first (since 2026-12)
+    DATA lt_groups TYPE string_table.
+    IF line_exists( mt_adapt[ group = `` ] ).
+      APPEND `` TO lt_groups.
+    ENDIF.
+    LOOP AT ms_entity-facets INTO DATA(ls_facet) WHERE purpose CS `FILTER`.
+      IF line_exists( mt_adapt[ group = ls_facet-target_qualifier ] )
+        AND NOT line_exists( lt_groups[ table_line = ls_facet-target_qualifier ] ).
+        APPEND ls_facet-target_qualifier TO lt_groups.
+      ENDIF.
+    ENDLOOP.
+
+    DATA(lo_content) = lo_dialog->ele( `content` ).
+    IF lines( lt_groups ) <= 1.
+      lo_content->ele( `List`
+          )->a( n = `mode`
+                v = `MultiSelect`
+          )->a( n = `items`
+                v = client->_bind( mt_adapt )
+          )->tag( `StandardListItem`
+              )->a( n = `title`
+                    v = `{LABEL}`
+              )->a( n = `selected`
+                    v = `{VISIBLE}` ).
+    ELSE.
+      LOOP AT lt_groups INTO DATA(lv_group).
+        READ TABLE ms_entity-facets INTO ls_facet WITH KEY target_qualifier = lv_group.
+        DATA(lv_group_title) = COND string( WHEN lv_group IS INITIAL THEN get_text( cs_text-general )
+                                            WHEN ls_facet-label IS NOT INITIAL THEN ls_facet-label
+                                            ELSE lv_group ).
+        lo_content->ele( `List`
             )->a( n = `mode`
                   v = `MultiSelect`
+            )->a( n = `headerText`
+                  t = lv_group_title
             )->a( n = `items`
-                  v = client->_bind( mt_adapt )
+                  v = |\{path:'{ client->_bind_path( mt_adapt ) }', filters: [\{path: 'GROUP', operator: 'EQ', value1: '{ lv_group }'\}]\}|
             )->tag( `StandardListItem`
                 )->a( n = `title`
                       v = `{LABEL}`
                 )->a( n = `selected`
                       v = `{VISIBLE}` ).
+      ENDLOOP.
+    ENDIF.
 
     lo_dialog->ele( `beginButton`
         )->tag( `Button`
@@ -3782,6 +4039,20 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
                   v = client->_event( cs_event-popup_cancel ) ).
 
     client->popup_display( lo_popup->stringify( ) ).
+
+  ENDMETHOD.
+
+
+  METHOD get_filter_group.
+
+    LOOP AT ms_entity-facets INTO DATA(ls_facet) WHERE purpose CS `FILTER`.
+      IF ls_facet-target_qualifier IS NOT INITIAL
+        AND ( line_exists( is_field-field_groups[ qualifier = ls_facet-target_qualifier ] )
+              OR is_field-field_group = ls_facet-target_qualifier ).
+        result = ls_facet-target_qualifier.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 

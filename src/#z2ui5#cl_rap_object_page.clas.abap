@@ -93,6 +93,8 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         updatable TYPE string VALUE `ZZUPDKZ`,
         deletable TYPE string VALUE `ZZDELKZ`,
         new       TYPE string VALUE `ZZNEWKZ`,
+        "added 2026-12: the indent of a row of a hierarchy (a CSS size)
+        indent    TYPE string VALUE `ZZINDENT`,
       END OF cs_row_flag.
 
     " a token of the MultiInput of a 1:n child: key - the child's key
@@ -182,6 +184,15 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         "FIELDGROUP (also the default), IDENTIFICATION, LINEITEM, COLLECTION
         type        TYPE string,
         association TYPE string,
+        "added 2026-12: a #PRESENTATIONVARIANT_REFERENCE (PRESENTATION) or
+        "#SELECTIONPRESENTATIONVARIANT_REFERENCE (SELECTION_PRESENTATION)
+        "table - the qualifier of its variant
+        variant_kind TYPE string,
+        variant      TYPE string,
+        "added 2026-12: @UI.facet.hidden (a path, true or false) and
+        "isPartOfPreview: false - behind the "show more" of its subsection
+        hidden         TYPE string,
+        not_in_preview TYPE abap_bool,
       END OF ty_s_section.
 
     TYPES ty_t_section TYPE STANDARD TABLE OF ty_s_section WITH DEFAULT KEY.
@@ -207,6 +218,16 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         can_update  TYPE abap_bool,
         can_delete  TYPE abap_bool,
         read_only   TYPE abap_bool,
+        "added 2026-12: the hierarchy of the child entity - its rows as a
+        "tree (z2ui5_cl_rap_util=>read_hierarchy)
+        hierarchy   TYPE /z2ui5/cl_rap_util=>ty_s_hierarchy,
+        "added 2026-12: what the section's variant sets - the qualifier of
+        "the @UI.lineItem of the columns, the restriction of the selection
+        "variant, the order, the rows a page of the table grows by
+        line_item_qualifier TYPE string,
+        variant_where       TYPE string,
+        variant_order       TYPE string,
+        max_items           TYPE i,
       END OF ty_s_child.
 
     TYPES ty_t_child TYPE STANDARD TABLE OF ty_s_child WITH DEFAULT KEY.
@@ -343,6 +364,42 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         io_actions TYPE REF TO /z2ui5/cl_ui5_view_builder
         client     TYPE REF TO /z2ui5/if_client.
 
+    "! the header's actions of the record (@UI.identification #FOR_ACTION,
+    "! unqualified) - in display mode, and in edit mode while a draft is
+    "! edited: an action of a draft business object may be one that only a
+    "! draft allows (since 2026-12)
+    METHODS render_record_actions
+      IMPORTING
+        io_actions TYPE REF TO /z2ui5/cl_ui5_view_builder
+        client     TYPE REF TO /z2ui5/if_client.
+
+    "! the actions run on the draft the page edits, not on the active
+    "! record (since 2026-12)
+    "! the determining actions (@UI.identification, determining: true) -
+    "! the buttons of the footer, in display mode and in a draft (since
+    "! 2026-12)
+    METHODS get_footer_actions
+      RETURNING
+        VALUE(result) TYPE /z2ui5/cl_rap_util=>ty_t_action.
+
+    "! the footer of the page: the determining actions (since 2026-12)
+    METHODS render_footer
+      IMPORTING
+        io_op  TYPE REF TO /z2ui5/cl_ui5_view_builder
+        client TYPE REF TO /z2ui5/if_client.
+
+    METHODS is_action_in_draft
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! the page works in the draft of the page that opened it
+    "! (ty_s_rap_context-in_draft): Save, Cancel and Back write what is
+    "! left into the draft and return there - neither Activate nor
+    "! Discard, which are the root page's (since 2026-12)
+    METHODS leave_embedded_draft
+      IMPORTING
+        client TYPE REF TO /z2ui5/if_client.
+
     "! key attributes + data points
     METHODS render_header_content
       IMPORTING
@@ -472,6 +529,14 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! the target of a #WITH_URL entry: the value of the field its url
+    "! names, empty when there is none or it is no safe link (since 2026-12)
+    METHODS get_entry_url
+      IMPORTING
+        is_field      TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE string.
+
     METHODS format_value
       IMPORTING
         is_field      TYPE /z2ui5/cl_rap_util=>ty_s_field_info
@@ -568,6 +633,14 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
     METHODS get_bdef
       RETURNING
         VALUE(result) TYPE string.
+
+    "! a draft of the root without an active record was opened: its keys
+    "! are kept (z2ui5_cl_rap_variant=>remember_new_draft), so the list
+    "! shows it until it is activated or discarded. Redefine it to keep
+    "! nothing (since 2026-12)
+    METHODS remember_new_draft
+      IMPORTING
+        keys TYPE ty_t_name_value.
 
     "! the keys of the root instance of the business object
     METHODS get_root_keys
@@ -721,6 +794,119 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         it_sections TYPE ty_t_section
         client      TYPE REF TO /z2ui5/if_client.
 
+    "! on cv_event_quick_view: the quick view of the record (no keys in the
+    "! event) or of the row of a child table the keys name - the row as the
+    "! page holds it, a draft's included (added 2026-12)
+    METHODS on_quick_view
+      IMPORTING
+        client TYPE REF TO /z2ui5/if_client.
+
+    "! the fields of a @UI.connectedFields group (qualifier), in the order
+    "! its template names them (added 2026-12)
+    METHODS get_connected_fields
+      IMPORTING
+        qualifier     TYPE string
+      RETURNING
+        VALUE(result) TYPE /z2ui5/cl_rap_util=>ty_t_field_info.
+
+    "! a @UI.connectedFields group as text: its template with each {name}
+    "! the value of its field - without one, the values joined by a slash
+    "! (added 2026-12)
+    METHODS get_connected_text
+      IMPORTING
+        qualifier     TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! whether @UI.facet.hidden hides a section - hidden: #(IsActiveEntity)
+    "! shows it only while the record is edited (added 2026-12)
+    METHODS is_section_hidden
+      IMPORTING
+        is_section    TYPE ty_s_section
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! the subsection of a collection inside a collection: one titled block
+    "! per facet of it, those with isPartOfPreview false behind "show
+    "! more" (added 2026-12)
+    METHODS render_collection_blocks
+      IMPORTING
+        io_sub_section TYPE REF TO /z2ui5/cl_ui5_view_builder
+        io_blocks      TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_section     TYPE ty_s_section
+        it_sections    TYPE ty_t_section
+        client         TYPE REF TO /z2ui5/if_client.
+
+    "! the facets of a collection, nested collections resolved - what
+    "! render_collection_blocks shows (added 2026-12)
+    METHODS get_collection_facets
+      IMPORTING
+        is_section    TYPE ty_s_section
+        it_sections   TYPE ty_t_section
+      RETURNING
+        VALUE(result) TYPE ty_t_section.
+
+    "! a @UI.dataPoint of the record: its label and its value as a status
+    "! with criticality - in the header (in_header, a large status) and as a
+    "! #DATAPOINT_REFERENCE section (added 2026-12)
+    METHODS render_data_point
+      IMPORTING
+        io_parent TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_field  TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+        label     TYPE string OPTIONAL
+        in_header TYPE abap_bool OPTIONAL
+        client    TYPE REF TO /z2ui5/if_client.
+
+    "! the record a to-one association of this record leads to, by the
+    "! association's ON condition - er_row unbound when there is none
+    "! (added 2026-12)
+    METHODS read_to_one
+      IMPORTING
+        association TYPE string
+      EXPORTING
+        es_entity   TYPE /z2ui5/cl_rap_util=>ty_s_entity_info
+        er_row      TYPE REF TO data.
+
+    "! an #ADDRESS_REFERENCE: the address of the record a to-one
+    "! association leads to - its @Semantics.address.label, else street,
+    "! zip code and city, country (added 2026-12)
+    METHODS render_address
+      IMPORTING
+        io_parent   TYPE REF TO /z2ui5/cl_ui5_view_builder
+        association TYPE string
+        label       TYPE string OPTIONAL
+        in_header   TYPE abap_bool OPTIONAL.
+
+    "! a #FIELDGROUP_REFERENCE with a targetElement: the field group of the
+    "! record a to-one association leads to, read-only (added 2026-12)
+    METHODS render_association_form
+      IMPORTING
+        io_parent  TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_section TYPE ty_s_section
+        client     TYPE REF TO /z2ui5/if_client.
+
+    "! a #CHART_REFERENCE - sap.m, no micro chart: without association the
+    "! record's measures, each a progress against its data point's target or
+    "! maximum; with one a bar per row of its target - the first dimension
+    "! and the first measure (added 2026-12)
+    METHODS render_chart_reference
+      IMPORTING
+        io_parent   TYPE REF TO /z2ui5/cl_ui5_view_builder
+        qualifier   TYPE string
+        association TYPE string OPTIONAL
+        label       TYPE string OPTIONAL
+        in_header   TYPE abap_bool OPTIONAL
+        client      TYPE REF TO /z2ui5/if_client.
+
+    "! one facet of the header: a data point, a field group or a collection
+    "! of them (added 2026-12)
+    METHODS render_header_facet
+      IMPORTING
+        io_container TYPE REF TO /z2ui5/cl_ui5_view_builder
+        is_facet     TYPE /z2ui5/cl_rap_util=>ty_s_facet
+        it_facets    TYPE /z2ui5/cl_rap_util=>ty_t_facet
+        client       TYPE REF TO /z2ui5/if_client.
+
     "! a section of get_custom_sections: its content comes from
     "! z2ui5_if_rap_ext~extend_view at cs_spot-custom_section
     METHODS render_custom_section
@@ -735,6 +921,23 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
     METHODS get_side_effect_fields
       RETURNING
         VALUE(result) TYPE string_table.
+
+    "! the determine actions to run in the draft after a change - name the
+    "! field or composition that runs it, value the action (extension
+    "! get_determine_actions; since 2026-12)
+    METHODS get_determine_actions
+      RETURNING
+        VALUE(result) TYPE ty_t_name_value.
+
+    "! the determine actions changed (fields, compositions) runs, on the
+    "! draft of the record: the record read back, their messages shown -
+    "! abap_true when messages were shown (since 2026-12)
+    METHODS run_determine_actions
+      IMPORTING
+        client        TYPE REF TO /z2ui5/if_client
+        changed       TYPE string_table
+      RETURNING
+        VALUE(result) TYPE abap_bool.
 
     "! a field marked for get_side_effect_fields changed: its value into
     "! the draft, the draft read back - with what its determinations
@@ -844,6 +1047,23 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         cs_child      TYPE ty_s_child
       RETURNING
         VALUE(result) TYPE REF TO data.
+
+    "! the rows of a child with a hierarchy (is_child-hierarchy) as a
+    "! tree, depth first, each indented by its level (cs_row_flag-indent)
+    "! - z2ui5_cl_rap_util=>build_tree, every node expanded (since 2026-12)
+    "! what the variant of the section of is_section sets for its table:
+    "! the columns' @UI.lineItem, the restriction, the order and the page
+    "! size into cs_child (since 2026-12)
+    METHODS apply_child_variant
+      IMPORTING
+        is_section TYPE ty_s_section
+      CHANGING
+        cs_child   TYPE ty_s_child.
+
+    METHODS order_child_tree
+      IMPORTING
+        is_child TYPE ty_s_child
+        rows     TYPE REF TO data.
 
     "! the cell of a child table in edit mode - an input for a field the
     "! row may change (cs_row_flag), a key only on a new row
@@ -1021,6 +1241,15 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       ms_caps = get_entity_capabilities( entity_name = mv_entity_name
                                          context     = ms_context ).
 
+      "a new record: what the default function of the create answers
+      "(since 2026-12)
+      IF mv_is_create = abap_true AND ms_caps-is_rap_bo = abap_true.
+        apply_create_defaults( EXPORTING entity_name = mv_entity_name
+                                         context     = ms_context
+                                         is_draft    = ms_context-in_draft
+                               CHANGING  row         = ms_data->* ).
+      ENDIF.
+
       "a record handed over without its files (a list does not carry them)
       "is read again with them (since 2026-10, third round)
       IF mt_keys IS NOT INITIAL
@@ -1063,7 +1292,8 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDIF.
 
-      prepare_value_lists( ms_entity-fields ).
+      prepare_value_lists( it_fields = ms_entity-fields
+                           record    = ms_data->* ).
       load_child_rows( ).
       render_page( client ).
       RETURN.
@@ -1119,9 +1349,33 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                      source    = ms_data->* ).
       RETURN.
     ENDIF.
+    "the file of a row of a child table - only of a child this page shows
+    "(since 2026-12)
+    "the quick view of a contact or a foreign key - of the record, or of a
+    "row of a child table (since 2026-12)
+    IF client->check_on_event( cv_event_quick_view ).
+      on_quick_view( client ).
+      RETURN.
+    ENDIF.
+
+    IF client->check_on_event( cv_event_row_download ).
+      READ TABLE mt_child INTO DATA(ls_file_child) WITH KEY entity-name = to_upper( client->get_event_arg( 2 ) ).
+      IF sy-subrc = 0.
+        download_row_file( client      = client
+                           entity_name = ls_file_child-entity-name
+                           it_fields   = ls_file_child-entity-fields
+                           key_fields  = ls_file_child-entity-keys ).
+      ENDIF.
+      RETURN.
+    ENDIF.
 
     IF client->check_on_event( cs_event-not_found_ok ).
       client->nav_app_leave( ).
+      RETURN.
+    ENDIF.
+
+    IF client->check_on_event( cs_event-back ) AND ms_context-in_draft = abap_true.
+      leave_embedded_draft( client ).
       RETURN.
     ENDIF.
 
@@ -1230,6 +1484,13 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF client->check_on_event( cs_event-cancel ) AND ms_context-in_draft = abap_true.
+      "the draft is the root page's - nothing is discarded here
+      mv_saved = abap_true.
+      client->nav_app_leave( ).
+      RETURN.
+    ENDIF.
+
     IF client->check_on_event( cs_event-cancel ).
       "changes only on the page (no draft holds them) are lost - the user
       "decides first (since 2026-11)
@@ -1257,6 +1518,16 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
           type = `warning` ).
         RETURN.
       ENDIF.
+      "a value its value help does not have (useForValidation; since
+      "2026-12)
+      DATA(lt_invalid) = get_invalid_fields( it_fields = ms_entity-fields
+                                             record    = ms_data->* ).
+      IF lt_invalid IS NOT INITIAL.
+        client->message_box_display(
+          text = |{ get_text( cs_text-invalid_value ) }: { concat_lines_of( table = lt_invalid sep = `, ` ) }|
+          type = `warning` ).
+        RETURN.
+      ENDIF.
       DATA(lv_was_create) = mv_is_create.
       "the time before the save - a record created by late numbering is
       "found again by it
@@ -1265,6 +1536,12 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       DATA(lv_since_utc) = utclong_current( ).
       DATA(lv_saved) = COND abap_bool( WHEN mv_draft = abap_true THEN save_draft( client )
                                        ELSE save_data( client ) ).
+      "in the draft of the calling page: it activates, this one returns
+      IF lv_saved = abap_true AND ms_context-in_draft = abap_true.
+        mv_saved = abap_true.
+        client->nav_app_leave( ).
+        RETURN.
+      ENDIF.
       IF lv_saved = abap_true.
         "what the business object reported on the save (Travel 4711
         "created, a warning) - shown with the saved message, as Fiori does
@@ -1502,8 +1779,19 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDIF.
       "a child record may have changed - in edit mode the rows on the
-      "page hold the changes not written yet
-      IF mv_editable = abap_false.
+      "page hold the changes not written yet; in a draft every change is
+      "in the draft already, and a child page may have changed it - read
+      "back with what its determinations did (since 2026-12)
+      IF is_action_in_draft( ) = abap_true.
+        DATA(lr_back_draft) = read_own_draft( ).
+        IF lr_back_draft IS BOUND.
+          ASSIGN lr_back_draft->* TO FIELD-SYMBOL(<ls_back_draft>).
+          MOVE-CORRESPONDING <ls_back_draft> TO ms_data->*.
+          ms_data_backup->* = ms_data->*.
+        ENDIF.
+        load_permissions( ).
+        load_child_rows( ).
+      ELSEIF mv_editable = abap_false.
         load_child_rows( ).
       ENDIF.
       render_page( client ).
@@ -1634,6 +1922,22 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
 
+    "opened in the draft of the page that called it: the draft instance,
+    "in edit mode - a child created in the draft has no active record at
+    "all (since 2026-12)
+    IF ms_context-in_draft = abap_true.
+      DATA(lr_embedded_host) = create_host( entity_name = mv_entity_name
+                                            values      = lt_keys ).
+      IF lr_embedded_host IS BOUND.
+        ASSIGN lr_embedded_host->* TO FIELD-SYMBOL(<ls_embedded_row>).
+        MOVE-CORRESPONDING <ls_embedded_row> TO ms_data->*.
+        IF resume_draft( ) = abap_true.
+          RETURN.
+        ENDIF.
+        CLEAR ms_data->*.
+      ENDIF.
+    ENDIF.
+
     DATA(lr_rows) = select_by_keys( entity_name = mv_entity_name
                                     keys        = lt_keys ).
     IF lr_rows IS NOT BOUND.
@@ -1666,8 +1970,23 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     IF resume_draft( ) = abap_false.
       CLEAR ms_data->*.
       mv_not_found = abap_true.
+      RETURN.
     ENDIF.
+    "the list does not read it with the active records - it is kept until
+    "the list finds it activated or discarded (since 2026-12)
+    "as the list compares them: the keys read from the record
+    remember_new_draft( get_keys_of_row( entity_name = mv_entity_name
+                                         row         = ms_data->* ) ).
 
+  ENDMETHOD.
+
+
+  METHOD remember_new_draft.
+    IF to_upper( get_bdef( ) ) <> to_upper( mv_entity_name ).
+      RETURN.
+    ENDIF.
+    /z2ui5/cl_rap_variant=>remember_new_draft( entity_name = mv_entity_name
+                                              keys        = keys ).
   ENDMETHOD.
 
 
@@ -1797,12 +2116,20 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDIF.
 
+      "a table by a variant: its columns, restriction and order (since
+      "2026-12)
+      apply_child_variant( EXPORTING is_section = ls_section
+                           CHANGING  cs_child   = ls_child ).
       DATA(lr_rows) = add_row_flags( EXPORTING rows     = read_child_rows( is_child  = ls_child
                                                                          it_values = lt_values )
                                      CHANGING  cs_child = ls_child ).
       IF lr_rows IS NOT BOUND.
         CONTINUE.
       ENDIF.
+      "a child with a hierarchy: its rows as a tree (since 2026-12)
+      ls_child-hierarchy = /z2ui5/cl_rap_util=>read_hierarchy( ls_child-entity ).
+      order_child_tree( is_child = ls_child
+                        rows     = lr_rows ).
 
       APPEND VALUE #( name = ls_child-component
                       type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_data_ref( lr_rows ) ) ) TO lt_comp.
@@ -2084,6 +2411,12 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    "the draft of the calling page - its Save activates it
+    IF ms_context-in_draft = abap_true.
+      result = abap_true.
+      RETURN.
+    ENDIF.
+
     ls_result = run_draft_action( bdef      = get_bdef( )
                                   action    = `ACTIVATE`
                                   root_keys = get_root_keys( )
@@ -2267,6 +2600,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     "create by association here
     DATA(ls_context) = get_child_context( ls_child-association ).
     CLEAR: ls_context-association, ls_context-parent_fields.
+    "edited in this page's draft: the child's page works in it as well
+    "(since 2026-12)
+    ls_context-in_draft = is_action_in_draft( ).
     call_row_page( client      = client
                    data        = REF #( <lt_rows> )
                    key_fields  = ls_child-entity-keys
@@ -2335,6 +2671,22 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       WHERE ( source = `IDENTIFICATION` OR source = `FIELDGROUP` ) AND semantic_object IS INITIAL.
       APPEND ls_action TO result.
     ENDLOOP.
+    "the actions of #WITH_ACTION entries - a field's link runs them (since
+    "2026-12)
+    LOOP AT ms_entity-fields INTO DATA(ls_with_field).
+      DATA(lt_with_entries) = ls_with_field-field_groups.
+      APPEND LINES OF ls_with_field-identifications TO lt_with_entries.
+      LOOP AT lt_with_entries INTO DATA(ls_with_entry)
+        WHERE type = `WITH_ACTION` AND action IS NOT INITIAL.
+        IF NOT line_exists( result[ name = ls_with_entry-action ] ).
+          APPEND VALUE #( name   = ls_with_entry-action
+                          label  = COND #( WHEN ls_with_entry-label IS NOT INITIAL
+                                           THEN ls_with_entry-label
+                                           ELSE ls_with_entry-action )
+                          source = `WITH_ACTION` ) TO result.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
 
   ENDMETHOD.
 
@@ -2353,13 +2705,51 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
     DATA(lt_actions) = get_record_actions( ).
     READ TABLE lt_actions INTO DATA(ls_action) WITH KEY name = mv_pending_action.
+    DATA(lv_in_draft) = is_action_in_draft( ).
+    "in the draft: what the page holds goes in first - the action sees it
+    IF lv_in_draft = abap_true
+      AND /z2ui5/cl_rap_util=>get_changed_fields( row      = ms_data->*
+                                                 original = ms_data_backup->* ) IS NOT INITIAL.
+      DATA(ls_before) = write_draft( entity_name = mv_entity_name
+                                     row         = ms_data->*
+                                     original    = ms_data_backup->*
+                                     context     = ms_context ).
+      IF ls_before-success = abap_false.
+        mt_messages = ls_before-details.
+        show_action_result( client    = client
+                            is_result = ls_before
+                            fields    = ms_entity-fields ).
+        RETURN.
+      ENDIF.
+      ms_data_backup->* = ms_data->*.
+    ENDIF.
     DATA(ls_result) = run_action( entity_name         = mv_entity_name
                                   action              = mv_pending_action
                                   rows                = lr_rows
                                   param               = param
                                   context             = ms_context
-                                  invocation_grouping = ls_action-invocation_grouping ).
-    IF ls_result-success = abap_true.
+                                  invocation_grouping = ls_action-invocation_grouping
+                                  is_draft            = lv_in_draft ).
+    IF ls_result-success = abap_true AND lv_in_draft = abap_true.
+      "the draft as the action left it, its field control and children;
+      "the page stays in edit mode
+      DATA(lr_after) = read_own_draft( ).
+      IF lr_after IS BOUND.
+        ASSIGN lr_after->* TO FIELD-SYMBOL(<ls_after>).
+        MOVE-CORRESPONDING <ls_after> TO ms_data->*.
+        ms_data_backup->* = ms_data->*.
+      ENDIF.
+      load_permissions( ).
+      load_child_rows( ).
+      IF ls_result-keys IS NOT INITIAL AND ls_result-keys <> get_key_values( key_fields = ms_entity-keys
+                                                                            row        = ms_data->* ).
+        open_created( client      = client
+                      entity_name = mv_entity_name
+                      keys        = ls_result-keys
+                      context     = ms_context ).
+        RETURN.
+      ENDIF.
+    ELSEIF ls_result-success = abap_true.
       mv_saved = abap_true.
       reload_data( ).
       ms_data_backup->* = ms_data->*.
@@ -2585,7 +2975,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
     "facet-driven - the header facets are the header's business
     DATA lt_facets TYPE /z2ui5/cl_rap_util=>ty_t_facet.
-    LOOP AT ms_entity-facets INTO DATA(ls_facet) WHERE purpose NS `HEADER`.
+    "- as are those of the filter bar and of a quick view (since 2026-12)
+    LOOP AT ms_entity-facets INTO DATA(ls_facet)
+      WHERE purpose NS `HEADER` AND purpose NS `FILTER` AND purpose NS `QUICK_VIEW`.
       APPEND ls_facet TO lt_facets.
     ENDLOOP.
     SORT lt_facets BY position.
@@ -2595,7 +2987,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         id          = ls_facet-id
         title       = ls_facet-label
         field_group = ls_facet-target_qualifier
-        association = ls_facet-target_element ).
+        association = ls_facet-target_element
+        hidden         = ls_facet-hidden
+        not_in_preview = ls_facet-not_in_preview ).
       "a child facet whose collection is not among the facets stands alone
       IF ls_facet-parent_id IS NOT INITIAL AND line_exists( lt_facets[ id = ls_facet-parent_id ] ).
         ls_section-parent_id = ls_facet-parent_id.
@@ -2611,6 +3005,39 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         IF get_identification_fields( ls_facet-target_qualifier ) IS INITIAL
           AND NOT line_exists( ms_entity-path_fields[ source    = `IDENTIFICATION`
                                                       qualifier = ls_facet-target_qualifier ] ).
+          CONTINUE.
+        ENDIF.
+      "a data point of the record (since 2026-12)
+      ELSEIF ls_facet-type CS `DATAPOINT`.
+        ls_section-type = `DATAPOINT`.
+        READ TABLE ms_entity-fields INTO DATA(ls_point)
+          WITH KEY datapoint_qualifier = ls_facet-target_qualifier is_hidden = abap_false.
+        IF sy-subrc <> 0 OR ls_facet-target_qualifier IS INITIAL.
+          CONTINUE.
+        ENDIF.
+        IF ls_section-title IS INITIAL.
+          ls_section-title = ls_point-label.
+        ENDIF.
+        CLEAR ls_section-association.
+      "a chart of the record or of an association's rows (since 2026-12)
+      ELSEIF ls_facet-type CS `CHART`.
+        ls_section-type = `CHART`.
+      "the address of a to-one association's target (since 2026-12)
+      ELSEIF ls_facet-type CS `ADDRESS`.
+        IF ls_section-association IS INITIAL.
+          CONTINUE.
+        ENDIF.
+        ls_section-type = `ADDRESS`.
+      "a table by a (selection) presentation variant of the child (since
+      "2026-12)
+      ELSEIF ls_facet-type CS `PRESENTATIONVARIANT`.
+        ls_section-type = `LINEITEM`.
+        ls_section-variant_kind = COND #( WHEN ls_facet-type CS `SELECTIONPRESENTATIONVARIANT`
+                                          THEN `SELECTION_PRESENTATION`
+                                          ELSE `PRESENTATION` ).
+        ls_section-variant = ls_facet-target_qualifier.
+        CLEAR ls_section-field_group.
+        IF ls_section-association IS INITIAL.
           CONTINUE.
         ENDIF.
       ELSEIF ls_facet-type CS `LINEITEM`.
@@ -2632,8 +3059,17 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
           ENDLOOP.
           IF lv_found = abap_false AND NOT line_exists( ms_entity-path_fields[ source    = `FIELDGROUP`
                                                                                qualifier = ls_facet-target_qualifier ] ).
-            CONTINUE.
+            "the field group of a to-one association's target (since
+            "2026-12)
+            IF ls_section-association IS INITIAL
+              OR get_association_target( ls_section-association ) IS INITIAL.
+              CONTINUE.
+            ENDIF.
+          ELSE.
+            CLEAR ls_section-association.
           ENDIF.
+        ELSE.
+          CLEAR ls_section-association.
         ENDIF.
       ELSE.
         CONTINUE.
@@ -2647,12 +3083,21 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       APPEND ls_section TO result.
     ENDLOOP.
 
-    "a collection without any content left is no section
-    LOOP AT result INTO ls_section WHERE type = `COLLECTION`.
-      IF NOT line_exists( result[ parent_id = ls_section-id ] ).
-        DELETE result WHERE id = ls_section-id.
+    "a collection without any content left is no section - collections
+    "nest, so until none is left empty
+    DATA lv_deleted TYPE abap_bool.
+    DO.
+      lv_deleted = abap_false.
+      LOOP AT result INTO ls_section WHERE type = `COLLECTION`.
+        IF NOT line_exists( result[ parent_id = ls_section-id ] ).
+          DELETE result WHERE id = ls_section-id.
+          lv_deleted = abap_true.
+        ENDIF.
+      ENDLOOP.
+      IF lv_deleted = abap_false.
+        EXIT.
       ENDIF.
-    ENDLOOP.
+    ENDDO.
 
     "without @UI.facet: every field group a section, in order of
     "appearance. With facets only what they name - a field group of the
@@ -2721,6 +3166,10 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_crit_repr = ls_ident-crit_representation.
         ls_field-entry_importance = ls_ident-importance.
         ls_field-entry_hidden = ls_ident-hidden.
+        ls_field-entry_type = ls_ident-type.
+        ls_field-entry_url = ls_ident-url.
+        ls_field-entry_action = ls_ident-action.
+        ls_field-entry_contact = ls_ident-contact.
       ENDIF.
       IF ms_data IS BOUND AND is_hidden_by_annotation( value = ls_field-entry_hidden
                                                        row   = ms_data->* ) = abap_true.
@@ -2770,8 +3219,35 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD get_entry_url.
+    "#WITH_URL: the target is the value of another field of the record;
+    "an empty value or a script leaves the field a plain text
+    FIELD-SYMBOLS <lv_url> TYPE any.
+    IF is_field-entry_type <> `WITH_URL` OR is_field-entry_url IS INITIAL.
+      RETURN.
+    ENDIF.
+    ASSIGN COMPONENT is_field-entry_url OF STRUCTURE ms_data->* TO <lv_url>.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    DATA(lv_url) = condense( CONV string( <lv_url> ) ).
+    IF /z2ui5/cl_rap_util=>is_safe_url( lv_url ) = abap_true.
+      result = lv_url.
+    ENDIF.
+  ENDMETHOD.
+
+
   METHOD get_field_value.
     FIELD-SYMBOLS <lv_val> TYPE any.
+    FIELD-SYMBOLS <lv_null> TYPE any.
+    "null by its @Semantics.nullValueIndicatorFor field - shown empty
+    "(since 2026-12)
+    LOOP AT ms_entity-fields INTO DATA(ls_indicator) WHERE null_value_for = is_field-name.
+      ASSIGN COMPONENT ls_indicator-name OF STRUCTURE ms_data->* TO <lv_null>.
+      IF sy-subrc = 0 AND <lv_null> IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
     ASSIGN COMPONENT is_field-name OF STRUCTURE ms_data->* TO <lv_val>.
     IF sy-subrc = 0.
       result = format_value( is_field = is_field
@@ -2788,6 +3264,25 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     IF is_field-is_boolean = abap_true.
       result = COND #( WHEN val = abap_true THEN get_text( cs_text-yes ) ELSE get_text( cs_text-no ) ).
       RETURN.
+    ENDIF.
+
+    "a time stamp in the time zone of its @Semantics.timeZoneReference, a
+    "time zone by its IANA code (since 2026-12)
+    IF is_field-time_zone_ref IS NOT INITIAL AND ms_data IS BOUND.
+      ASSIGN COMPONENT is_field-time_zone_ref OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_zone>).
+      IF sy-subrc = 0.
+        result = format_in_time_zone( val       = val
+                                      time_zone = <lv_zone> ).
+        IF result IS NOT INITIAL.
+          RETURN.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    IF is_field-is_time_zone = abap_true AND val IS NOT INITIAL.
+      result = get_iana_time_zone( |{ val }| ).
+      IF result IS NOT INITIAL.
+        RETURN.
+      ENDIF.
     ENDIF.
 
     TRY.
@@ -2813,6 +3308,13 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
 
   METHOD render_page.
+
+    "the dropdowns as the record's values restrict them now - a field
+    "their FILTER bindings name may have changed (since 2026-12)
+    IF mv_editable = abap_true AND ms_data IS BOUND.
+      refresh_value_lists( it_fields = ms_entity-fields
+                           record    = ms_data->* ).
+    ENDIF.
 
     DATA(lo_view) = /z2ui5/cl_ui5_view_builder=>factory( ).
 
@@ -2845,6 +3347,13 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                     )->a( n = `upperCaseAnchorBar`
                           v = `false` ).
 
+    "a footer with the determining actions - set before the page has
+    "children (since 2026-12)
+    IF get_footer_actions( ) IS NOT INITIAL.
+      lo_op->a( n = `showFooter`
+                v = `true` ).
+    ENDIF.
+
     render_header_title( io_op  = lo_op
                          client = client ).
 
@@ -2853,6 +3362,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
     render_sections( io_op  = lo_op
                      client = client ).
+
+    render_footer( io_op  = lo_op
+                   client = client ).
 
     client->view_display( lo_view->stringify( ) ).
 
@@ -2921,34 +3433,110 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD render_record_actions.
+
+    DATA lt_header_actions TYPE /z2ui5/cl_rap_util=>ty_t_action.
+    DATA lt_header_groups TYPE /z2ui5/cl_rap_util=>ty_t_action_group.
+
+    "@UI.identification actions of type #FOR_ACTION - the unqualified
+    "ones, a qualified one sits at its section; by position, an action
+    "group as a menu, the criticality as the button's type
+    IF ms_caps-is_rap_bo = abap_false.
+      RETURN.
+    ENDIF.
+    LOOP AT ms_entity-actions INTO DATA(ls_action)
+      WHERE source = `IDENTIFICATION` AND semantic_object IS INITIAL AND qualifier IS INITIAL
+        AND determining = abap_false.
+      APPEND ls_action TO lt_header_actions.
+    ENDLOOP.
+    LOOP AT ms_entity-action_groups INTO DATA(ls_group)
+      WHERE source = `IDENTIFICATION` AND qualifier IS INITIAL.
+      APPEND ls_group TO lt_header_groups.
+    ENDLOOP.
+    render_action_buttons( io_container = io_actions
+                           it_actions   = lt_header_actions
+                           it_groups    = lt_header_groups
+                           client       = client
+                           event        = cs_event-action
+                           row          = ms_data->*
+                           disabled     = get_disabled_actions( lt_header_actions ) ).
+
+  ENDMETHOD.
+
+
+  METHOD get_footer_actions.
+
+    IF ms_caps-is_rap_bo = abap_false OR mv_is_create = abap_true
+      OR ( mv_editable = abap_true AND is_action_in_draft( ) = abap_false ).
+      RETURN.
+    ENDIF.
+    LOOP AT ms_entity-actions INTO DATA(ls_footer_action)
+      WHERE source = `IDENTIFICATION` AND determining = abap_true
+        AND semantic_object IS INITIAL AND qualifier IS INITIAL.
+      APPEND ls_footer_action TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_footer.
+
+    DATA(lt_footer_actions) = get_footer_actions( ).
+    IF lt_footer_actions IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lo_footer_bar) = io_op->ele( n  = `footer`
+                                       ns = `uxap`
+        )->ele( `OverflowToolbar` ).
+    lo_footer_bar->tag( `ToolbarSpacer` ).
+    render_action_buttons( io_container = lo_footer_bar
+                           it_actions   = lt_footer_actions
+                           client       = client
+                           event        = cs_event-action
+                           row          = ms_data->*
+                           disabled     = get_disabled_actions( lt_footer_actions ) ).
+
+  ENDMETHOD.
+
+
+  METHOD is_action_in_draft.
+    result = xsdbool( mv_draft = abap_true AND mv_editable = abap_true ).
+  ENDMETHOD.
+
+
+  METHOD leave_embedded_draft.
+
+    "what the page holds and the draft not yet - written, committed
+    IF mv_editable = abap_true AND ms_data_backup IS BOUND
+      AND /z2ui5/cl_rap_util=>get_changed_fields( row      = ms_data->*
+                                                 original = ms_data_backup->* ) IS NOT INITIAL.
+      DATA(ls_embedded) = write_draft( entity_name = mv_entity_name
+                                       row         = ms_data->*
+                                       original    = ms_data_backup->*
+                                       context     = ms_context ).
+      IF ls_embedded-success = abap_false.
+        mt_messages = ls_embedded-details.
+        show_messages( client   = client
+                       messages = ls_embedded-messages
+                       details  = ls_embedded-details
+                       fields   = ms_entity-fields ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    mv_saved = abap_true.
+    client->nav_app_leave( ).
+
+  ENDMETHOD.
+
+
   METHOD render_actions.
 
     IF mv_editable = abap_false.
       render_extension( spot         = cs_spot-header_actions
                         io_container = io_actions
                         client       = client ).
-      "@UI.identification actions of type #FOR_ACTION - the unqualified
-      "ones, a qualified one sits at its section; by position, an action
-      "group as a menu, the criticality as the button's type
-      IF ms_caps-is_rap_bo = abap_true.
-        DATA lt_header_actions TYPE /z2ui5/cl_rap_util=>ty_t_action.
-        DATA lt_header_groups TYPE /z2ui5/cl_rap_util=>ty_t_action_group.
-        LOOP AT ms_entity-actions INTO DATA(ls_action)
-          WHERE source = `IDENTIFICATION` AND semantic_object IS INITIAL AND qualifier IS INITIAL.
-          APPEND ls_action TO lt_header_actions.
-        ENDLOOP.
-        LOOP AT ms_entity-action_groups INTO DATA(ls_group)
-          WHERE source = `IDENTIFICATION` AND qualifier IS INITIAL.
-          APPEND ls_group TO lt_header_groups.
-        ENDLOOP.
-        render_action_buttons( io_container = io_actions
-                               it_actions   = lt_header_actions
-                               it_groups    = lt_header_groups
-                               client       = client
-                               event        = cs_event-action
-                               row          = ms_data->*
-                               disabled     = get_disabled_actions( lt_header_actions ) ).
-      ENDIF.
+      render_record_actions( io_actions = io_actions
+                             client     = client ).
       "and of type #FOR_INTENT_BASED_NAVIGATION - to another app
       LOOP AT ms_entity-actions INTO DATA(ls_intent)
         WHERE source = `IDENTIFICATION` AND semantic_object IS NOT INITIAL.
@@ -3002,6 +3590,11 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                   v = `sap-icon://delete` ).
       ENDIF.
     ELSE.
+      "a draft's actions stay - those the draft allows are enabled
+      IF is_action_in_draft( ) = abap_true.
+        render_record_actions( io_actions = io_actions
+                               client     = client ).
+      ENDIF.
       io_actions->tag( `Button`
           )->a( n = `text`
                 t = get_text( cs_text-save )
@@ -3031,60 +3624,726 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     ENDLOOP.
     SORT lt_facets BY position.
 
+    "the facets of a collection are rendered with it (since 2026-12)
     LOOP AT lt_facets INTO ls_facet.
-
-      "a data point facet names its data point - without a qualifier it
-      "would match the first field that has none
-      IF ls_facet-type CS `DATAPOINT` AND ls_facet-target_qualifier IS NOT INITIAL.
-        "the target qualifier names the data point
-        LOOP AT ms_entity-fields INTO DATA(ls_dp)
-          WHERE datapoint_qualifier = ls_facet-target_qualifier AND is_hidden = abap_false.
-          DATA(lv_state) = `None`.
-          IF ls_dp-datapoint_crit_field IS NOT INITIAL.
-            lv_state = get_criticality_state( get_crit_value( ls_dp-datapoint_crit_field ) ).
-          ENDIF.
-          io_container->ele( `VBox`
-              )->a( n = `class`
-                    v = `sapUiMediumMarginEnd sapUiSmallMarginBottom`
-              )->tag( `Label`
-                  )->a( n = `text`
-                        t = COND #( WHEN ls_facet-label IS NOT INITIAL THEN ls_facet-label ELSE ls_dp-label )
-              )->tag( `ObjectStatus`
-                  )->a( n = `text`
-                        t = get_display_text( ls_dp )
-                  )->a( n = `state`
-                        t = lv_state
-                  )->a( n = `class`
-                        v = `sapMObjectStatusLarge` ).
-          EXIT.
-        ENDLOOP.
-
-      ELSEIF ls_facet-type CS `FIELDGROUP` AND ls_facet-target_qualifier IS NOT INITIAL.
-        DATA(lo_block) = io_container->ele( `VBox`
-            )->a( n = `class`
-                  v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
-        IF ls_facet-label IS NOT INITIAL.
-          lo_block->tag( `Title`
-              )->a( n = `text`
-                    t = ls_facet-label
-              )->a( n = `level`
-                    v = `H5` ).
-        ENDIF.
-        DATA(lt_group) = /z2ui5/cl_rap_util=>get_field_group_fields( it_fields  = ms_entity-fields
-                                                                    qualifier = ls_facet-target_qualifier ).
-        LOOP AT lt_group INTO DATA(ls_field).
-          lo_block->ele( `HBox`
-              )->tag( `Label`
-                  )->a( n = `text`
-                        t = |{ ls_field-label }:|
-                  )->a( n = `class`
-                        v = `sapUiTinyMarginEnd`
-              )->tag( `Text`
-                  )->a( n = `text`
-                        t = get_display_text( ls_field ) ).
-        ENDLOOP.
+      IF ls_facet-parent_id IS NOT INITIAL AND line_exists( lt_facets[ id = ls_facet-parent_id ] ).
+        CONTINUE.
       ENDIF.
+      render_header_facet( io_container = io_container
+                           is_facet     = ls_facet
+                           it_facets    = lt_facets
+                           client       = client ).
+    ENDLOOP.
 
+  ENDMETHOD.
+
+
+  METHOD render_header_facet.
+
+    "a data point facet names its data point - without a qualifier it
+    "would match the first field that has none
+    IF is_facet-type CS `DATAPOINT` AND is_facet-target_qualifier IS NOT INITIAL.
+      "the target qualifier names the data point
+      LOOP AT ms_entity-fields INTO DATA(ls_dp)
+        WHERE datapoint_qualifier = is_facet-target_qualifier AND is_hidden = abap_false.
+        render_data_point( io_parent = io_container
+                           is_field  = ls_dp
+                           label     = is_facet-label
+                           in_header = abap_true
+                           client    = client ).
+        EXIT.
+      ENDLOOP.
+
+    ELSEIF is_facet-type CS `FIELDGROUP` AND is_facet-target_qualifier IS NOT INITIAL.
+      DATA(lo_block) = io_container->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+      IF is_facet-label IS NOT INITIAL.
+        lo_block->tag( `Title`
+            )->a( n = `text`
+                  t = is_facet-label
+            )->a( n = `level`
+                  v = `H5` ).
+      ENDIF.
+      DATA(lt_group) = /z2ui5/cl_rap_util=>get_field_group_fields( it_fields  = ms_entity-fields
+                                                                  qualifier = is_facet-target_qualifier ).
+      LOOP AT lt_group INTO DATA(ls_field).
+        "the entry of this group: hidden per record, a link (since
+        "2026-12)
+        READ TABLE ls_field-field_groups INTO DATA(ls_header_entry)
+          WITH KEY qualifier = is_facet-target_qualifier.
+        IF sy-subrc = 0.
+          IF is_hidden_by_annotation( value = ls_header_entry-hidden
+                                      row   = ms_data->* ) = abap_true.
+            CONTINUE.
+          ENDIF.
+          ls_field-entry_type = ls_header_entry-type.
+          ls_field-entry_url = ls_header_entry-url.
+          ls_field-entry_action = ls_header_entry-action.
+        ls_field-entry_contact = ls_header_entry-contact.
+        ENDIF.
+        DATA(lo_header_line) = lo_block->ele( `HBox` ).
+        lo_header_line->tag( `Label`
+            )->a( n = `text`
+                  t = |{ ls_field-label }:|
+            )->a( n = `class`
+                  v = `sapUiTinyMarginEnd` ).
+        IF ls_field-entry_type = `AS_CONTACT` AND ls_field-entry_contact IS NOT INITIAL.
+          render_quick_view_link( io_parent   = lo_header_line
+                                  text        = get_display_text( ls_field )
+                                  entity_name = mv_entity_name
+                                  association = ls_field-entry_contact
+                                  client      = client ).
+        ELSEIF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
+          AND ms_caps-is_rap_bo = abap_true.
+          lo_header_line->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `press`
+                    v = client->_event( val = cs_event-action
+                                        arg = ls_field-entry_action ) ).
+        ELSEIF get_entry_url( ls_field ) IS NOT INITIAL.
+          lo_header_line->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `href`
+                    t = get_entry_url( ls_field )
+              )->a( n = `target`
+                    v = `_blank` ).
+        ELSE.
+          lo_header_line->tag( `Text`
+              )->a( n = `text`
+                    t = get_display_text( ls_field ) ).
+        ENDIF.
+      ENDLOOP.
+
+    "the address of a to-one association's target (since 2026-12)
+    ELSEIF is_facet-type CS `ADDRESS` AND is_facet-target_element IS NOT INITIAL.
+      render_address( io_parent   = io_container
+                      association = is_facet-target_element
+                      label       = is_facet-label
+                      in_header   = abap_true ).
+
+    "a chart of the record or of an association's rows (since 2026-12)
+    ELSEIF is_facet-type CS `CHART`.
+      render_chart_reference( io_parent    = io_container
+                              qualifier   = is_facet-target_qualifier
+                              association = is_facet-target_element
+                              label       = is_facet-label
+                              in_header   = abap_true
+                              client      = client ).
+
+    "a collection: one block of its facets (since 2026-12)
+    ELSEIF is_facet-type CS `COLLECTION`.
+      DATA(lo_collection) = io_container->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+      IF is_facet-label IS NOT INITIAL.
+        lo_collection->tag( `Title`
+            )->a( n = `text`
+                  t = is_facet-label
+            )->a( n = `level`
+                  v = `H5` ).
+      ENDIF.
+      LOOP AT it_facets INTO DATA(ls_member) WHERE parent_id = is_facet-id.
+        render_header_facet( io_container = lo_collection
+                             is_facet     = ls_member
+                             it_facets    = it_facets
+                             client       = client ).
+      ENDLOOP.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD render_data_point.
+
+    "@UI.dataPoint.hidden (since 2026-12)
+    IF ms_data IS BOUND AND is_hidden_by_annotation( value = is_field-datapoint_hidden
+                                                     row   = ms_data->* ) = abap_true.
+      RETURN.
+    ENDIF.
+
+    DATA(lv_state) = `None`.
+    IF is_field-datapoint_crit_field IS NOT INITIAL.
+      lv_state = get_criticality_state( get_crit_value( is_field-datapoint_crit_field ) ).
+    ENDIF.
+    DATA(lo_point) = io_parent->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+    "an indicator in the header needs a width of its own
+    IF in_header = abap_true AND is_visual_data_point( is_field ) = abap_true.
+      lo_point->a( n = `width`
+                   v = `12rem` ).
+    ENDIF.
+    lo_point->tag( `Label`
+        )->a( n = `text`
+              t = COND #( WHEN label IS NOT INITIAL THEN label
+                          WHEN is_field-datapoint_title IS NOT INITIAL THEN is_field-datapoint_title
+                          ELSE is_field-label ) ).
+    "a rating or a progress: the value against its target
+    IF is_visual_data_point( is_field ) = abap_true AND ms_data IS BOUND.
+      ASSIGN COMPONENT is_field-name OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_point>).
+      IF sy-subrc = 0.
+        render_data_point_value( io_parent = lo_point
+                                 is_field  = is_field
+                                 value     = <lv_point>
+                                 row       = ms_data->*
+                                 state     = lv_state ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    "an e-mail address or a phone number -> mailto: or tel:
+    DATA(lv_point_href) = ``.
+    IF ms_data IS BOUND.
+      ASSIGN COMPONENT is_field-name OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_point_value>).
+      IF sy-subrc = 0.
+        lv_point_href = get_semantic_href( is_field = is_field
+                                           value    = <lv_point_value> ).
+      ENDIF.
+    ENDIF.
+    IF lv_point_href IS NOT INITIAL.
+      lo_point->tag( `Link`
+          )->a( n = `text`
+                t = get_display_text( is_field )
+          )->a( n = `href`
+                t = lv_point_href ).
+      RETURN.
+    ENDIF.
+    DATA(lo_status) = lo_point->tag( `ObjectStatus`
+        )->a( n = `text`
+              t = get_display_text( is_field )
+        )->a( n = `state`
+              t = lv_state ).
+    IF in_header = abap_true.
+      lo_status->a( n = `class`
+                    v = `sapMObjectStatusLarge` ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD on_quick_view.
+
+    FIELD-SYMBOLS <ls_all_rows> TYPE any.
+    FIELD-SYMBOLS <lt_quick_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <ls_quick_host> TYPE any.
+    FIELD-SYMBOLS <lv_row_key> TYPE any.
+    FIELD-SYMBOLS <lv_host_key> TYPE any.
+
+    IF ms_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    "the record: no keys in the event
+    IF client->get_event_arg( 4 ) IS INITIAL.
+      show_quick_view( client    = client
+                       is_entity = ms_entity
+                       row       = ms_data->* ).
+      RETURN.
+    ENDIF.
+
+    "a row of a child table - as the page holds it
+    READ TABLE mt_child INTO DATA(ls_child) WITH KEY entity-name = to_upper( client->get_event_arg( 2 ) ).
+    IF sy-subrc <> 0 OR mr_child_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN mr_child_rows->* TO <ls_all_rows>.
+    ASSIGN COMPONENT ls_child-component OF STRUCTURE <ls_all_rows> TO <lt_quick_rows>.
+    DATA(lr_host) = create_host( entity_name = ls_child-entity-name
+                                 values      = get_event_keys( client     = client
+                                                               key_fields = ls_child-entity-keys
+                                                               index      = 4 ) ).
+    IF <lt_quick_rows> IS NOT ASSIGNED OR lr_host IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_host->* TO <ls_quick_host>.
+    LOOP AT <lt_quick_rows> ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+      DATA(lv_match) = abap_true.
+      LOOP AT ls_child-entity-keys INTO DATA(lv_key).
+        UNASSIGN: <lv_row_key>, <lv_host_key>.
+        ASSIGN COMPONENT lv_key OF STRUCTURE <ls_quick_row> TO <lv_row_key>.
+        ASSIGN COMPONENT lv_key OF STRUCTURE <ls_quick_host> TO <lv_host_key>.
+        IF <lv_row_key> IS NOT ASSIGNED OR <lv_host_key> IS NOT ASSIGNED OR <lv_row_key> <> <lv_host_key>.
+          lv_match = abap_false.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+      IF lv_match = abap_true.
+        show_quick_view( client    = client
+                         is_entity = ls_child-entity
+                         row       = <ls_quick_row> ).
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_connected_fields.
+
+    DATA lt_names TYPE string_table.
+    DATA lv_template TYPE string.
+
+    "the names in the order of the template
+    LOOP AT ms_entity-fields INTO DATA(ls_field).
+      READ TABLE ls_field-connected_fields INTO DATA(ls_connected) WITH KEY qualifier = qualifier.
+      IF sy-subrc = 0 AND ls_connected-template IS NOT INITIAL.
+        lv_template = ls_connected-template.
+        EXIT.
+      ENDIF.
+    ENDLOOP.
+    DATA(lv_rest) = lv_template.
+    WHILE lv_rest CS `{`.
+      lv_rest = substring( val = lv_rest off = sy-fdpos + 1 ).
+      IF lv_rest NS `}`.
+        EXIT.
+      ENDIF.
+      APPEND substring( val = lv_rest len = sy-fdpos ) TO lt_names.
+      lv_rest = substring( val = lv_rest off = sy-fdpos + 1 ).
+    ENDWHILE.
+
+    LOOP AT lt_names INTO DATA(lv_name).
+      LOOP AT ms_entity-fields INTO ls_field.
+        IF line_exists( ls_field-connected_fields[ qualifier = qualifier name = lv_name ] ).
+          APPEND ls_field TO result.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+    "the others - and all without a template - in the order of the fields
+    LOOP AT ms_entity-fields INTO ls_field.
+      IF line_exists( ls_field-connected_fields[ qualifier = qualifier ] )
+        AND NOT line_exists( result[ name = ls_field-name ] ).
+        APPEND ls_field TO result.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_connected_text.
+
+    DATA lt_values TYPE string_table.
+
+    LOOP AT get_connected_fields( qualifier ) INTO DATA(ls_member).
+      READ TABLE ls_member-connected_fields INTO DATA(ls_connected) WITH KEY qualifier = qualifier.
+      IF ls_connected-template IS NOT INITIAL AND result IS INITIAL.
+        result = ls_connected-template.
+      ENDIF.
+      DATA(lv_value) = get_display_text( ls_member ).
+      APPEND lv_value TO lt_values.
+      IF result IS NOT INITIAL.
+        result = replace( val = result sub = |\{{ ls_connected-name }\}| with = lv_value occ = 0 ).
+      ENDIF.
+    ENDLOOP.
+    IF result IS INITIAL.
+      result = concat_lines_of( table = lt_values
+                                sep   = ` / ` ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD is_section_hidden.
+
+    IF is_section-hidden IS INITIAL.
+      RETURN.
+    ENDIF.
+    "hidden on the active instance - shown while the record is edited
+    IF is_section-hidden = `ISACTIVEENTITY`.
+      result = xsdbool( mv_editable = abap_false ).
+      RETURN.
+    ENDIF.
+    IF ms_data IS NOT BOUND.
+      result = is_hidden_by_annotation( is_section-hidden ).
+      RETURN.
+    ENDIF.
+    result = is_hidden_by_annotation( value = is_section-hidden
+                                      row   = ms_data->* ).
+
+  ENDMETHOD.
+
+
+  METHOD get_collection_facets.
+
+    LOOP AT it_sections INTO DATA(ls_member) WHERE parent_id = is_section-id.
+      IF is_section_hidden( ls_member ) = abap_true
+        OR ( ls_member-type = `LINEITEM` AND NOT line_exists( mt_child[ section_id = ls_member-id ] ) ).
+        CONTINUE.
+      ENDIF.
+      IF ls_member-type = `COLLECTION`.
+        APPEND LINES OF get_collection_facets( is_section  = ls_member
+                                               it_sections = it_sections ) TO result.
+        CONTINUE.
+      ENDIF.
+      APPEND ls_member TO result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_collection_blocks.
+
+    DATA lo_more TYPE REF TO /z2ui5/cl_ui5_view_builder.
+
+    DATA(lt_members) = get_collection_facets( is_section  = is_section
+                                              it_sections = it_sections ).
+    "without any facet in the preview, all of them are
+    DATA(lv_preview) = xsdbool( line_exists( lt_members[ not_in_preview = abap_false ] ) ).
+
+    LOOP AT lt_members INTO DATA(ls_member).
+      DATA(lo_target) = io_blocks.
+      IF ls_member-not_in_preview = abap_true AND lv_preview = abap_true.
+        IF lo_more IS NOT BOUND.
+          lo_more = io_sub_section->ele( n  = `moreBlocks`
+                                         ns = `uxap` ).
+        ENDIF.
+        lo_target = lo_more.
+      ENDIF.
+      DATA(lo_block) = lo_target->ele( `VBox`
+          )->a( n = `class`
+                v = `sapUiSmallMarginBottom` ).
+      IF ls_member-type <> `DATAPOINT`.
+        lo_block->tag( `Title`
+            )->a( n = `text`
+                  t = ls_member-title
+            )->a( n = `level`
+                  v = `H4` ).
+      ENDIF.
+      render_section_content( io_parent  = lo_block
+                              is_section = ls_member
+                              client     = client ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_chart_reference.
+
+    FIELD-SYMBOLS <lt_chart_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_chart_value> TYPE any.
+    FIELD-SYMBOLS <lv_chart_crit> TYPE any.
+    FIELD-SYMBOLS <lv_chart_dim> TYPE any.
+
+    DATA lr_rows TYPE REF TO data.
+    DATA ls_chart_entity TYPE /z2ui5/cl_rap_util=>ty_s_entity_info.
+    DATA ls_chart TYPE /z2ui5/cl_rap_util=>ty_s_chart.
+    DATA lv_max TYPE decfloat34.
+    DATA lv_value TYPE decfloat34.
+
+    IF ms_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    IF association IS INITIAL.
+      ls_chart_entity = ms_entity.
+    ELSE.
+      DATA(lv_target) = to_upper( get_association_target( association ) ).
+      IF lv_target IS INITIAL.
+        RETURN.
+      ENDIF.
+      DATA(ls_rows_child) = VALUE ty_s_child( association = to_upper( association )
+                                              entity      = get_child_entity( lv_target )
+                                              read_only   = abap_true ).
+      ls_chart_entity = ls_rows_child-entity.
+      get_child_filter( EXPORTING is_child  = ls_rows_child
+                        IMPORTING et_values = DATA(lt_values) ).
+      IF lt_values IS INITIAL.
+        RETURN.
+      ENDIF.
+      lr_rows = read_child_rows( is_child  = ls_rows_child
+                                 it_values = lt_values ).
+      IF lr_rows IS NOT BOUND.
+        RETURN.
+      ENDIF.
+    ENDIF.
+
+    IF qualifier IS INITIAL AND ls_chart_entity-charts IS NOT INITIAL.
+      ls_chart = ls_chart_entity-charts[ 1 ].
+    ELSE.
+      READ TABLE ls_chart_entity-charts INTO ls_chart WITH KEY qualifier = qualifier.
+    ENDIF.
+    IF ls_chart-measures IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_chart) = io_parent->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiMediumMarginEnd sapUiSmallMarginBottom`
+        )->a( n = `width`
+              v = COND #( WHEN in_header = abap_true THEN `14rem` ELSE `100%` ) ).
+    DATA(lv_chart_title) = COND string( WHEN label IS NOT INITIAL THEN label ELSE ls_chart-title ).
+    IF lv_chart_title IS NOT INITIAL.
+      lo_chart->tag( `Title`
+          )->a( n = `text`
+                t = lv_chart_title
+          )->a( n = `level`
+                v = `H5` ).
+    ENDIF.
+
+    "the record's measures, each against its target
+    IF lr_rows IS NOT BOUND.
+      LOOP AT ls_chart-measures INTO DATA(lv_measure).
+        READ TABLE ls_chart_entity-fields INTO DATA(ls_measure) WITH KEY name = lv_measure.
+        IF sy-subrc <> 0.
+          CONTINUE.
+        ENDIF.
+        UNASSIGN <lv_chart_value>.
+        ASSIGN COMPONENT lv_measure OF STRUCTURE ms_data->* TO <lv_chart_value>.
+        IF <lv_chart_value> IS NOT ASSIGNED.
+          CONTINUE.
+        ENDIF.
+        IF lines( ls_chart-measures ) > 1.
+          lo_chart->tag( `Label`
+              )->a( n = `text`
+                    t = ls_measure-label ).
+        ENDIF.
+        IF ls_measure-datapoint_target_value IS INITIAL AND ls_measure-datapoint_target_field IS INITIAL
+          AND ls_measure-datapoint_max_value IS INITIAL.
+          lo_chart->tag( `ObjectNumber`
+              )->a( n = `number`
+                    t = format_value( is_field = ls_measure
+                                      val      = <lv_chart_value> ) ).
+          CONTINUE.
+        ENDIF.
+        ls_measure-datapoint_visualization = `PROGRESS`.
+        render_data_point_value( io_parent = lo_chart
+                                 is_field  = ls_measure
+                                 value     = <lv_chart_value>
+                                 row       = ms_data->*
+                                 state     = COND #( WHEN ls_measure-datapoint_crit_field IS NOT INITIAL
+                                                     THEN get_criticality_state( get_crit_value( ls_measure-datapoint_crit_field ) ) ) ).
+      ENDLOOP.
+      RETURN.
+    ENDIF.
+
+    "a bar per row: its first dimension and its first measure, the
+    "largest the whole
+    DATA(lv_first_measure) = ls_chart-measures[ 1 ].
+    READ TABLE ls_chart_entity-fields INTO DATA(ls_row_measure) WITH KEY name = lv_first_measure.
+    DATA(lv_dimension) = COND string( WHEN ls_chart-dimensions IS NOT INITIAL THEN ls_chart-dimensions[ 1 ] ).
+    READ TABLE ls_chart_entity-fields INTO DATA(ls_dimension) WITH KEY name = lv_dimension.
+    ASSIGN lr_rows->* TO <lt_chart_rows>.
+    LOOP AT <lt_chart_rows> ASSIGNING FIELD-SYMBOL(<ls_chart_row>) TO 12.
+      UNASSIGN <lv_chart_value>.
+      ASSIGN COMPONENT lv_first_measure OF STRUCTURE <ls_chart_row> TO <lv_chart_value>.
+      IF <lv_chart_value> IS ASSIGNED.
+        TRY.
+            lv_value = <lv_chart_value>.
+          CATCH cx_sy_conversion_error.
+            CLEAR lv_value.
+        ENDTRY.
+        IF abs( lv_value ) > lv_max.
+          lv_max = abs( lv_value ).
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+
+    DATA(lv_bar) = 0.
+    LOOP AT <lt_chart_rows> ASSIGNING <ls_chart_row> TO 12.
+      lv_bar = lv_bar + 1.
+      UNASSIGN <lv_chart_value>.
+      ASSIGN COMPONENT lv_first_measure OF STRUCTURE <ls_chart_row> TO <lv_chart_value>.
+      IF <lv_chart_value> IS NOT ASSIGNED.
+        CONTINUE.
+      ENDIF.
+      TRY.
+          lv_value = <lv_chart_value>.
+        CATCH cx_sy_conversion_error.
+          CLEAR lv_value.
+      ENDTRY.
+      DATA(lv_dim_text) = |{ lv_bar }|.
+      UNASSIGN <lv_chart_dim>.
+      IF lv_dimension IS NOT INITIAL.
+        ASSIGN COMPONENT lv_dimension OF STRUCTURE <ls_chart_row> TO <lv_chart_dim>.
+        IF <lv_chart_dim> IS ASSIGNED.
+          lv_dim_text = format_value( is_field = ls_dimension
+                                      val      = <lv_chart_dim> ).
+        ENDIF.
+      ENDIF.
+      "the row's criticality: the measure's data point, else the
+      "@UI.valueCriticality of the dimension's value
+      DATA(lv_level) = ``.
+      IF ls_row_measure-datapoint_crit_field IS NOT INITIAL.
+        UNASSIGN <lv_chart_crit>.
+        ASSIGN COMPONENT ls_row_measure-datapoint_crit_field OF STRUCTURE <ls_chart_row> TO <lv_chart_crit>.
+        IF <lv_chart_crit> IS ASSIGNED.
+          lv_level = condense( |{ <lv_chart_crit> }| ).
+        ENDIF.
+      ELSEIF ls_dimension-value_criticality IS NOT INITIAL AND <lv_chart_dim> IS ASSIGNED.
+        lv_level = /z2ui5/cl_rap_util=>get_value_criticality( it_values = ls_dimension-value_criticality
+                                                             value     = condense( |{ <lv_chart_dim> }| ) ).
+      ENDIF.
+      DATA(lv_percent) = COND decfloat34( WHEN lv_max > 0 THEN abs( lv_value ) * 100 / lv_max ).
+      lo_chart->ele( `HBox`
+          )->a( n = `alignItems`
+                v = `Center`
+          )->tag( `Label`
+              )->a( n = `text`
+                    t = lv_dim_text
+              )->a( n = `width`
+                    v = `6rem`
+              )->a( n = `class`
+                    v = `sapUiTinyMarginEnd`
+          )->tag( `ProgressIndicator`
+              )->a( n = `percentValue`
+                    v = |{ round( val = lv_percent dec = 0 ) }|
+              )->a( n = `displayValue`
+                    t = format_value( is_field = ls_row_measure
+                                      val      = <lv_chart_value> )
+              )->a( n = `showValue`
+                    v = `true`
+              )->a( n = `state`
+                    v = SWITCH string( lv_level
+                                       WHEN `1` THEN `Error`
+                                       WHEN `2` THEN `Warning`
+                                       WHEN `3` THEN `Success`
+                                       WHEN `5` THEN `Information`
+                                       ELSE `None` ) ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD read_to_one.
+
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+
+    CLEAR: es_entity, er_row.
+    DATA(lv_target) = to_upper( get_association_target( association ) ).
+    READ TABLE ms_entity-associations INTO DATA(ls_assoc) WITH KEY name = to_upper( association ).
+    "only by its ON condition - the keys of this record say nothing about
+    "the target of an association
+    IF lv_target IS INITIAL OR ms_data IS NOT BOUND OR sy-subrc <> 0 OR ls_assoc-conditions IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_one) = VALUE ty_s_child( association = to_upper( association )
+                                     entity      = get_child_entity( lv_target )
+                                     read_only   = abap_true ).
+    es_entity = ls_one-entity.
+    get_child_filter( EXPORTING is_child  = ls_one
+                      IMPORTING et_values = DATA(lt_values) ).
+    IF lt_values IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(lr_rows) = read_child_rows( is_child  = ls_one
+                                     it_values = lt_values ).
+    IF lr_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_rows->* TO <lt_rows>.
+    READ TABLE <lt_rows> INDEX 1 REFERENCE INTO er_row.
+
+  ENDMETHOD.
+
+
+  METHOD render_address.
+
+    FIELD-SYMBOLS <lv_part> TYPE any.
+    DATA lt_lines TYPE string_table.
+
+    read_to_one( EXPORTING association = association
+                 IMPORTING es_entity   = DATA(ls_entity)
+                           er_row      = DATA(lr_row) ).
+    IF lr_row IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_row->* TO FIELD-SYMBOL(<ls_row>).
+
+    "the parts by their @Semantics.address - the label is all of them
+    DATA(lv_street) = ``.
+    DATA(lv_zip) = ``.
+    DATA(lv_city) = ``.
+    DATA(lv_country) = ``.
+    LOOP AT ls_entity-fields INTO DATA(ls_field) WHERE semantics_kind IS NOT INITIAL.
+      UNASSIGN <lv_part>.
+      ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_part>.
+      IF <lv_part> IS NOT ASSIGNED OR <lv_part> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      DATA(lv_part) = get_quick_view_text( is_field = ls_field
+                                           row      = <ls_row> ).
+      CASE ls_field-semantics_kind.
+        WHEN `ADDRESS_LABEL`.
+          SPLIT lv_part AT cl_abap_char_utilities=>newline INTO TABLE lt_lines.
+        WHEN `STREET`.
+          lv_street = lv_part.
+        WHEN `ZIP`.
+          lv_zip = lv_part.
+        WHEN `CITY`.
+          lv_city = lv_part.
+        WHEN `COUNTRY`.
+          lv_country = lv_part.
+      ENDCASE.
+    ENDLOOP.
+    IF lt_lines IS INITIAL.
+      IF lv_street IS NOT INITIAL.
+        APPEND lv_street TO lt_lines.
+      ENDIF.
+      DATA(lv_place) = condense( |{ lv_zip } { lv_city }| ).
+      IF lv_place IS NOT INITIAL.
+        APPEND lv_place TO lt_lines.
+      ENDIF.
+      IF lv_country IS NOT INITIAL.
+        APPEND lv_country TO lt_lines.
+      ENDIF.
+    ENDIF.
+    IF lt_lines IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_address) = io_parent->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+    IF label IS NOT INITIAL.
+      lo_address->tag( `Title`
+          )->a( n = `text`
+                t = label
+          )->a( n = `level`
+                v = COND #( WHEN in_header = abap_true THEN `H5` ELSE `H6` ) ).
+    ENDIF.
+    LOOP AT lt_lines INTO DATA(lv_line).
+      lo_address->tag( `Text`
+          )->a( n = `text`
+                t = lv_line ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_association_form.
+
+    FIELD-SYMBOLS <lv_value> TYPE any.
+
+    read_to_one( EXPORTING association = is_section-association
+                 IMPORTING es_entity   = DATA(ls_one_entity)
+                           er_row      = DATA(lr_one) ).
+    IF lr_one IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_one->* TO FIELD-SYMBOL(<ls_one>).
+
+    DATA(lo_form) = io_parent->ele( n  = `SimpleForm`
+                                     ns = `form`
+        )->a( n = `editable`
+              v = `false`
+        )->a( n = `layout`
+              v = `ResponsiveGridLayout`
+        )->ele( n  = `content`
+                ns = `form` ).
+    LOOP AT /z2ui5/cl_rap_util=>get_field_group_fields( it_fields  = ls_one_entity-fields
+                                                       qualifier = is_section-field_group ) INTO DATA(ls_field).
+      UNASSIGN <lv_value>.
+      ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_one> TO <lv_value>.
+      IF <lv_value> IS NOT ASSIGNED.
+        CONTINUE.
+      ENDIF.
+      lo_form->tag( `Label`
+          )->a( n = `text`
+                t = ls_field-label ).
+      lo_form->tag( `Text`
+          )->a( n = `text`
+                t = format_value( is_field = ls_field
+                                  val      = <lv_value> ) ).
     ENDLOOP.
 
   ENDMETHOD.
@@ -3294,6 +4553,10 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
   METHOD render_section.
 
+    IF is_section_hidden( is_section ) = abap_true.
+      RETURN.
+    ENDIF.
+
     "a table section whose target no one resolved has nothing to show
     IF ( is_section-type = `LINEITEM` OR is_section-type = `CHANGE_DOCUMENTS` )
       AND NOT line_exists( mt_child[ section_id = is_section-id ] ).
@@ -3311,20 +4574,44 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                                               ns = `uxap` ).
 
     IF is_section-type = `COLLECTION`.
-      "one subsection per facet of the collection, each with its title
+      "one subsection per facet of the collection, each with its title -
+      "the data points one after another share one, a collection in the
+      "collection is a subsection of titled blocks (since 2026-12)
+      DATA lo_point_blocks TYPE REF TO /z2ui5/cl_ui5_view_builder.
       LOOP AT it_sections INTO DATA(ls_sub) WHERE parent_id = is_section-id.
-        IF ls_sub-type = `LINEITEM` AND NOT line_exists( mt_child[ section_id = ls_sub-id ] ).
+        IF is_section_hidden( ls_sub ) = abap_true
+          OR ( ls_sub-type = `LINEITEM` AND NOT line_exists( mt_child[ section_id = ls_sub-id ] ) ).
           CONTINUE.
         ENDIF.
-        DATA(lo_sub_blocks) = lo_sub_sections->ele( n  = `ObjectPageSubSection`
-                                                     ns = `uxap`
+        IF ls_sub-type = `DATAPOINT` AND lo_point_blocks IS BOUND.
+          render_section_content( io_parent  = lo_point_blocks
+                                  is_section = ls_sub
+                                  client     = client ).
+          CONTINUE.
+        ENDIF.
+        CLEAR lo_point_blocks.
+        DATA(lo_sub_section) = lo_sub_sections->ele( n  = `ObjectPageSubSection`
+                                                      ns = `uxap`
             )->a( n = `title`
-                  t = ls_sub-title
-            )->ele( n  = `blocks`
-                    ns = `uxap` ).
+                  t = COND #( WHEN ls_sub-type = `DATAPOINT` THEN is_section-title ELSE ls_sub-title )
+            )->a( n = `showTitle`
+                  v = COND #( WHEN ls_sub-type = `DATAPOINT` THEN `false` ELSE `true` ) ).
+        DATA(lo_sub_blocks) = lo_sub_section->ele( n  = `blocks`
+                                                    ns = `uxap` ).
+        IF ls_sub-type = `COLLECTION`.
+          render_collection_blocks( io_sub_section = lo_sub_section
+                                    io_blocks      = lo_sub_blocks
+                                    is_section     = ls_sub
+                                    it_sections    = it_sections
+                                    client         = client ).
+          CONTINUE.
+        ENDIF.
         render_section_content( io_parent  = lo_sub_blocks
                                 is_section = ls_sub
                                 client     = client ).
+        IF ls_sub-type = `DATAPOINT`.
+          lo_point_blocks = lo_sub_blocks.
+        ENDIF.
       ENDLOOP.
       RETURN.
     ENDIF.
@@ -3390,6 +4677,23 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                             client     = client ).
 
     CASE is_section-type.
+      WHEN `ADDRESS`.
+        render_address( io_parent   = io_parent
+                        association = is_section-association ).
+      WHEN `CHART`.
+        render_chart_reference( io_parent    = io_parent
+                                qualifier   = is_section-field_group
+                                association = is_section-association
+                                client      = client ).
+      WHEN `DATAPOINT`.
+        READ TABLE ms_entity-fields INTO DATA(ls_point)
+          WITH KEY datapoint_qualifier = is_section-field_group is_hidden = abap_false.
+        IF sy-subrc = 0.
+          render_data_point( io_parent = io_parent
+                             is_field  = ls_point
+                             label     = is_section-title
+                             client    = client ).
+        ENDIF.
       WHEN `IDENTIFICATION`.
         "the entries of the facet's targetQualifier (field_group), and the
         "MultiInputs of its entries with an association path
@@ -3406,6 +4710,12 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         render_admin_fields( io_parent = io_parent
                              client    = client ).
       WHEN OTHERS.
+        IF is_section-association IS NOT INITIAL.
+          render_association_form( io_parent  = io_parent
+                                   is_section = is_section
+                                   client     = client ).
+          RETURN.
+        ENDIF.
         render_section_form( io_parent = io_parent
                              iv_group  = is_section-field_group
                              client    = client ).
@@ -3419,7 +4729,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     DATA lt_actions TYPE /z2ui5/cl_rap_util=>ty_t_action.
     DATA lt_groups TYPE /z2ui5/cl_rap_util=>ty_t_action_group.
 
-    IF mv_editable = abap_true OR ms_caps-is_rap_bo = abap_false OR is_section-field_group IS INITIAL.
+    "in edit mode only while a draft is edited - the actions run on it
+    IF ( mv_editable = abap_true AND is_action_in_draft( ) = abap_false )
+      OR ms_caps-is_rap_bo = abap_false OR is_section-field_group IS INITIAL.
       RETURN.
     ENDIF.
     DATA(lv_source) = SWITCH string( is_section-type
@@ -3476,6 +4788,22 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_crit_repr = ls_group-crit_representation.
         ls_field-entry_importance = ls_group-importance.
         ls_field-entry_hidden = ls_group-hidden.
+        ls_field-entry_type = ls_group-type.
+        ls_field-entry_url = ls_group-url.
+        ls_field-entry_action = ls_group-action.
+        ls_field-entry_contact = ls_group-contact.
+        "an #AS_CONNECTED_FIELDS entry: its group's label (since 2026-12)
+        ls_field-entry_value_qualifier = ls_group-value_qualifier.
+        IF ls_group-type = `AS_CONNECTED_FIELDS`.
+          LOOP AT ms_entity-fields INTO DATA(ls_connected_member).
+            READ TABLE ls_connected_member-connected_fields INTO DATA(ls_connected)
+              WITH KEY qualifier = ls_group-value_qualifier.
+            IF sy-subrc = 0 AND ls_connected-group_label IS NOT INITIAL.
+              ls_field-label = ls_connected-group_label.
+              EXIT.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
         IF is_hidden_by_annotation( value = ls_field-entry_hidden
                                     row   = ms_data->* ) = abap_true.
           CONTINUE.
@@ -3528,6 +4856,11 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
     DATA(lt_side_effects) = COND string_table( WHEN mv_draft = abap_true AND mv_editable = abap_true
                                                THEN get_side_effect_fields( ) ).
+    "a field a dropdown's entries depend on reads them again when it
+    "changes - with or without draft (since 2026-12)
+    IF mv_editable = abap_true AND NOT line_exists( lt_side_effects[ table_line = `*` ] ).
+      APPEND LINES OF get_value_list_fields( ms_entity-fields ) TO lt_side_effects.
+    ENDIF.
 
     LOOP AT it_fields INTO DATA(ls_form_field).
       FIELD-SYMBOLS <field> TYPE any.
@@ -3573,16 +4906,44 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
           lv_value_state_text = ls_message-text.
         ENDIF.
 
-        "a key is set once - on create, never on change (get_field_for_edit)
-        render_field_input( io_container     = lo_form
-                            is_field         = ls_field
-                            client           = client
-                            value            = <field>
-                            editable         = abap_true
-                            vh_event         = cs_event-value_help
-                            value_state      = lv_value_state
-                            value_state_text = lv_value_state_text
-                            record           = ms_data->* ).
+        "an #AS_CONNECTED_FIELDS entry: the input of each of its fields
+        "(since 2026-12)
+        IF ls_field-entry_type = `AS_CONNECTED_FIELDS` AND ls_field-entry_value_qualifier IS NOT INITIAL.
+          LOOP AT get_connected_fields( ls_field-entry_value_qualifier ) INTO DATA(ls_member).
+            ASSIGN COMPONENT ls_member-name OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_member>).
+            IF sy-subrc = 0.
+              render_field_input( io_container = lo_form
+                                  is_field     = get_field_for_edit( ls_member )
+                                  client       = client
+                                  value        = <lv_member>
+                                  editable     = abap_true
+                                  vh_event     = cs_event-value_help
+                                  record       = ms_data->* ).
+            ENDIF.
+          ENDLOOP.
+        "an #AS_DATAPOINT entry of a rating: the stars to click (since
+        "2026-12)
+        ELSEIF ls_field-entry_type = `AS_DATAPOINT` AND ls_field-datapoint_visualization = `RATING`
+          AND ls_field-is_readonly = abap_false.
+          lo_form->tag( `RatingIndicator`
+              )->a( n = `value`
+                    v = client->_bind( <field> )
+              )->a( n = `maxValue`
+                    v = COND string( WHEN ls_field-datapoint_target_value CO `0123456789` AND ls_field-datapoint_target_value IS NOT INITIAL
+                                     THEN ls_field-datapoint_target_value
+                                     ELSE `5` ) ).
+        ELSE.
+          "a key is set once - on create, never on change (get_field_for_edit)
+          render_field_input( io_container     = lo_form
+                              is_field         = ls_field
+                              client           = client
+                              value            = <field>
+                              editable         = abap_true
+                              vh_event         = cs_event-value_help
+                              value_state      = lv_value_state
+                              value_state_text = lv_value_state_text
+                              record           = ms_data->* ).
+        ENDIF.
 
         "side effects: a change goes into the draft at once - on change,
         "not per keystroke, so one roundtrip per value (since 2026-10,
@@ -3611,6 +4972,66 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                              record       = ms_data->*
                              editable     = abap_false ).
 
+        "#AS_CONNECTED_FIELDS -> the fields by the template (since 2026-12)
+        ELSEIF ls_field-entry_type = `AS_CONNECTED_FIELDS` AND ls_field-entry_value_qualifier IS NOT INITIAL.
+          lo_form->tag( `Text`
+              )->a( n = `text`
+                    t = get_connected_text( ls_field-entry_value_qualifier ) ).
+
+        "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
+        ELSEIF ls_field-entry_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
+          render_data_point_value( io_parent = lo_form
+                                   is_field  = ls_field
+                                   value     = <field>
+                                   row       = ms_data->*
+                                   state     = COND #( WHEN ls_field-datapoint_crit_field IS NOT INITIAL
+                                                       THEN get_criticality_state( get_crit_value( ls_field-datapoint_crit_field ) ) ) ).
+
+        "#AS_CONTACT, or a foreign key whose target has a quick view -> a
+        "link that opens it (since 2026-12)
+        ELSEIF ( ls_field-entry_type = `AS_CONTACT` AND ls_field-entry_contact IS NOT INITIAL )
+          OR ( ls_field-foreign_key_assoc IS NOT INITIAL AND <field> IS NOT INITIAL
+               AND has_quick_view( is_entity   = ms_entity
+                                   association = ls_field-foreign_key_assoc ) = abap_true ).
+          render_quick_view_link( io_parent   = lo_form
+                                  text        = get_display_text( ls_field )
+                                  entity_name = mv_entity_name
+                                  association = COND #( WHEN ls_field-entry_type = `AS_CONTACT`
+                                                        THEN ls_field-entry_contact
+                                                        ELSE ls_field-foreign_key_assoc )
+                                  client      = client ).
+
+        "an e-mail address or a phone number -> mailto: or tel: (since
+        "2026-12)
+        ELSEIF get_semantic_href( is_field = ls_field
+                                  value    = <field> ) IS NOT INITIAL.
+          lo_form->tag( `Link`
+              )->a( n = `text`
+                    t = lv_display_val
+              )->a( n = `href`
+                    t = get_semantic_href( is_field = ls_field
+                                           value    = <field> ) ).
+
+        "#WITH_ACTION -> a link that runs the action (since 2026-12)
+        ELSEIF ls_field-entry_type = `WITH_ACTION` AND ls_field-entry_action IS NOT INITIAL
+          AND ms_caps-is_rap_bo = abap_true.
+          lo_form->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `press`
+                    v = client->_event( val = cs_event-action
+                                        arg = ls_field-entry_action ) ).
+
+        "#WITH_URL -> a link to the URL in another field (since 2026-12)
+        ELSEIF get_entry_url( ls_field ) IS NOT INITIAL.
+          lo_form->tag( `Link`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `href`
+                    t = get_entry_url( ls_field )
+              )->a( n = `target`
+                    v = `_blank` ).
+
         "the criticality of the @UI.fieldGroup / @UI.identification entry
         "-> ObjectStatus with its icon unless #WITHOUT_ICON (since 2026-10,
         "third round)
@@ -3629,6 +5050,17 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
             lo_form->a( n = `icon`
                         v = lv_entry_icon ).
           ENDIF.
+
+        "@UI.valueCriticality: the criticality its value has (since 2026-12)
+        ELSEIF /z2ui5/cl_rap_util=>get_value_criticality( it_values = ls_field-value_criticality
+                                                         value     = |{ <field> }| ) IS NOT INITIAL.
+          DATA(lv_value_level) = /z2ui5/cl_rap_util=>get_value_criticality( it_values = ls_field-value_criticality
+                                                                           value     = |{ <field> }| ).
+          lo_form->tag( `ObjectStatus`
+              )->a( n = `text`
+                    t = get_display_text( ls_field )
+              )->a( n = `state`
+                    t = /z2ui5/cl_rap_util=>criticality_binding( lv_value_level ) ).
 
         "criticality -> ObjectStatus
         ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL.
@@ -3723,13 +5155,21 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    "the columns of the child's @UI.lineItem, else its first visible fields
+    "the columns of the child's @UI.lineItem - the one the section's
+    "variant names (since 2026-12) - else its first visible fields
     DATA lt_columns TYPE /z2ui5/cl_rap_util=>ty_t_field_info.
-    LOOP AT ls_child-entity-fields INTO DATA(ls_field)
-      WHERE line_item_pos > 0 AND is_hidden = abap_false.
-      APPEND ls_field TO lt_columns.
-    ENDLOOP.
-    SORT lt_columns BY line_item_pos.
+    DATA ls_field TYPE /z2ui5/cl_rap_util=>ty_s_field_info.
+    IF ls_child-line_item_qualifier IS NOT INITIAL.
+      lt_columns = /z2ui5/cl_rap_util=>get_line_item_columns( it_fields  = ls_child-entity-fields
+                                                             qualifier = ls_child-line_item_qualifier ).
+    ENDIF.
+    IF lt_columns IS INITIAL.
+      LOOP AT ls_child-entity-fields INTO ls_field
+        WHERE line_item_pos > 0 AND is_hidden = abap_false.
+        APPEND ls_field TO lt_columns.
+      ENDLOOP.
+      SORT lt_columns BY line_item_pos.
+    ENDIF.
     IF lt_columns IS INITIAL.
       LOOP AT ls_child-entity-fields INTO ls_field WHERE is_hidden = abap_false.
         APPEND ls_field TO lt_columns.
@@ -3761,6 +5201,11 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
               v = `true`
         )->a( n = `mode`
               v = lv_child_mode ).
+    "maxItems of the section's presentation variant (since 2026-12)
+    IF ls_child-max_items > 0.
+      lo_table->a( n = `growingThreshold`
+                   v = |{ ls_child-max_items }| ).
+    ENDIF.
 
     "the actions of the child's @UI.lineItem, and a new child of this
     "record - a create by association
@@ -3836,29 +5281,91 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     ENDIF.
     DATA(lo_cells) = lo_item->ele( `cells` ).
 
+    DATA(lv_child_column) = 0.
     LOOP AT lt_columns INTO ls_field.
+      lv_child_column = lv_child_column + 1.
+      "a hierarchy: the first cell indented by the row's level (since
+      "2026-12)
+      DATA(lo_child_cell) = lo_cells.
+      IF lv_child_column = 1 AND ls_child-hierarchy-node_field IS NOT INITIAL.
+        lo_child_cell = lo_cells->ele( `HBox`
+            )->a( n = `alignItems`
+                  v = `Center` ).
+        lo_child_cell->tag( `Label`
+            )->a( n = `width`
+                  v = |\{{ cs_row_flag-indent }\}| ).
+      ENDIF.
       IF lv_child_edit = abap_true.
-        render_child_cell( io_cells  = lo_cells
+        render_child_cell( io_cells  = lo_child_cell
                            is_field  = ls_field
                            is_child  = ls_child
                            client    = client ).
+      "a file -> a link that downloads it (since 2026-12)
+      ELSEIF ls_field-is_large_object = abap_true AND ls_child-entity-keys IS NOT INITIAL.
+        render_file_cell( io_cells    = lo_child_cell
+                          is_field    = ls_field
+                          entity_name = ls_child-entity-name
+                          key_fields  = ls_child-entity-keys
+                          client      = client ).
+      "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
+        render_data_point_cell( io_cells = lo_child_cell
+                                is_field = ls_field ).
+      "#AS_CONTACT, or a foreign key whose target has a quick view -> a
+      "link that opens it (since 2026-12)
+      ELSEIF ls_child-entity-keys IS NOT INITIAL
+        AND ( ls_field-line_item_contact IS NOT INITIAL
+              OR ( ls_field-foreign_key_assoc IS NOT INITIAL
+                   AND has_quick_view( is_entity   = ls_child-entity
+                                       association = ls_field-foreign_key_assoc ) = abap_true ) ).
+        DATA(lt_quick_arg) = VALUE string_table( ).
+        LOOP AT ls_child-entity-keys INTO DATA(lv_quick_key).
+          APPEND `${` && lv_quick_key && `}` TO lt_quick_arg.
+        ENDLOOP.
+        render_quick_view_link( io_parent   = lo_child_cell
+                                text        = COND string( WHEN ls_field-text_element IS NOT INITIAL
+                                                             AND line_exists( ls_child-entity-fields[ name = ls_field-text_element ] )
+                                                           THEN |\{{ ls_field-text_element }\}|
+                                                           ELSE |\{{ ls_field-name }\}| )
+                                is_binding  = abap_true
+                                entity_name = ls_child-entity-name
+                                association = COND #( WHEN ls_field-line_item_contact IS NOT INITIAL
+                                                      THEN ls_field-line_item_contact
+                                                      ELSE ls_field-foreign_key_assoc )
+                                key_args    = lt_quick_arg
+                                client      = client ).
+      "an e-mail address or a phone number -> mailto: or tel: (since
+      "2026-12)
+      ELSEIF ls_field-semantics_kind = `EMAIL` OR ls_field-semantics_kind = `PHONE`.
+        lo_child_cell->tag( `Link`
+            )->a( n = `text`
+                  v = |\{{ ls_field-name }\}|
+            )->a( n = `href`
+                  v = COND string( WHEN ls_field-semantics_kind = `EMAIL`
+                                   THEN |mailto:\{{ ls_field-name }\}|
+                                   ELSE |tel:\{{ ls_field-name }\}| ) ).
+      "#AS_CHART -> its measure against the target (since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_CHART`.
+        render_chart_cell( io_cells  = lo_child_cell
+                           is_field  = ls_field
+                           is_entity = ls_child-entity ).
       ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL OR ls_field-line_item_crit_field IS NOT INITIAL.
         DATA(lv_child_crit) = COND string( WHEN ls_field-line_item_crit_field IS NOT INITIAL
                                            THEN ls_field-line_item_crit_field
                                            ELSE ls_field-datapoint_crit_field ).
-        lo_cells->tag( `ObjectStatus`
+        lo_child_cell->tag( `ObjectStatus`
             )->a( n = `text`
                   v = |\{{ ls_field-name }\}|
             )->a( n = `state`
                   v = criticality_expression( lv_child_crit ) ).
         "its icon unless #WITHOUT_ICON (since 2026-10, third round)
         IF ls_field-line_item_crit_repr <> `WITHOUT_ICON`.
-          lo_cells->a( n = `icon`
-                       v = criticality_expression( crit_field = lv_child_crit
-                                                   kind       = `ICON` ) ).
+          lo_child_cell->a( n = `icon`
+                            v = criticality_expression( crit_field = lv_child_crit
+                                                        kind       = `ICON` ) ).
         ENDIF.
       ELSE.
-        lo_cells->tag( `Text`
+        lo_child_cell->tag( `Text`
             )->a( n = `text`
                   v = |\{{ ls_field-name }\}| ).
       ENDIF.
@@ -4039,14 +5546,96 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD get_determine_actions.
+    IF mo_ext IS BOUND.
+      mo_ext->get_determine_actions( EXPORTING floorplan   = mv_floorplan
+                                               entity_name = mv_entity_name
+                                     CHANGING  actions     = result ).
+    ENDIF.
+  ENDMETHOD.
+
+
+  METHOD run_determine_actions.
+
+    FIELD-SYMBOLS <lt_determine_rows> TYPE STANDARD TABLE.
+    DATA lt_run TYPE string_table.
+    DATA lt_determine_msg TYPE string_table.
+    DATA lt_determine_details TYPE ty_t_message.
+    DATA lv_determine_failed TYPE abap_bool.
+
+    IF mv_draft = abap_false.
+      RETURN.
+    ENDIF.
+    LOOP AT get_determine_actions( ) INTO DATA(ls_determine).
+      DATA(lv_trigger) = to_upper( ls_determine-name ).
+      IF ( lv_trigger = `*` OR line_exists( changed[ table_line = lv_trigger ] ) )
+        AND NOT line_exists( lt_run[ table_line = ls_determine-value ] ).
+        APPEND ls_determine-value TO lt_run.
+      ENDIF.
+    ENDLOOP.
+    IF lt_run IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lr_determine_rows) = create_entity_table( mv_entity_name ).
+    IF lr_determine_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_determine_rows->* TO <lt_determine_rows>.
+    APPEND INITIAL LINE TO <lt_determine_rows> ASSIGNING FIELD-SYMBOL(<ls_determine_row>).
+    MOVE-CORRESPONDING ms_data->* TO <ls_determine_row>.
+
+    LOOP AT lt_run INTO DATA(lv_determine).
+      DATA(ls_determine_result) = run_action( entity_name = mv_entity_name
+                                              action      = lv_determine
+                                              rows        = lr_determine_rows
+                                              context     = ms_context
+                                              is_draft    = abap_true ).
+      APPEND LINES OF ls_determine_result-messages TO lt_determine_msg.
+      APPEND LINES OF ls_determine_result-details TO lt_determine_details.
+      IF ls_determine_result-success = abap_false.
+        lv_determine_failed = abap_true.
+      ENDIF.
+    ENDLOOP.
+
+    "what they changed
+    DATA(lr_determined) = read_own_draft( ).
+    IF lr_determined IS BOUND.
+      ASSIGN lr_determined->* TO FIELD-SYMBOL(<ls_determined>).
+      MOVE-CORRESPONDING <ls_determined> TO ms_data->*.
+      ms_data_backup->* = ms_data->*.
+    ENDIF.
+    load_permissions( ).
+
+    "affects messages: what the validations they run report
+    IF lt_determine_msg IS NOT INITIAL.
+      mt_messages = lt_determine_details.
+      show_messages( client   = client
+                     messages = lt_determine_msg
+                     type     = COND #( WHEN lv_determine_failed = abap_true THEN `error` ELSE `warning` )
+                     details  = lt_determine_details
+                     fields   = ms_entity-fields ).
+      result = abap_true.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD on_side_effect.
 
-    IF mv_draft = abap_false OR mv_editable = abap_false.
+    IF mv_editable = abap_false.
+      RETURN.
+    ENDIF.
+    "without draft nothing reaches the business object before Save - only
+    "the dropdowns that depend on the changed field are read again
+    IF mv_draft = abap_false.
+      render_page( client ).
       RETURN.
     ENDIF.
     "nothing changed - nothing to update (a change event without a change)
-    IF /z2ui5/cl_rap_util=>get_changed_fields( row      = ms_data->*
-                                              original = ms_data_backup->* ) IS INITIAL.
+    DATA(lt_side_changed) = /z2ui5/cl_rap_util=>get_changed_fields( row      = ms_data->*
+                                                                   original = ms_data_backup->* ).
+    IF lt_side_changed IS INITIAL.
       RETURN.
     ENDIF.
 
@@ -4074,6 +5663,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       ms_data_backup->* = ms_data->*.
     ENDIF.
     load_permissions( ).
+    "the determine actions the changed fields run (since 2026-12)
+    run_determine_actions( client  = client
+                           changed = lt_side_changed ).
     load_child_rows( ).
     render_page( client ).
 
@@ -4356,6 +5948,8 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                      fields   = ls_path-entity-fields ).
       RETURN.
     ENDIF.
+    run_determine_actions( client  = client
+                           changed = VALUE #( ( to_upper( ls_path-field-association ) ) ) ).
     load_child_rows( ).
     render_page( client ).
 
@@ -4424,6 +6018,8 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                      fields   = ls_path-entity-fields ).
       RETURN.
     ENDIF.
+    run_determine_actions( client  = client
+                           changed = VALUE #( ( to_upper( ls_path-field-association ) ) ) ).
     load_child_rows( ).
     render_page( client ).
 
@@ -4466,13 +6062,114 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       APPEND ls_value-name TO lt_names.
     ENDLOOP.
     "in the order of the child's presentation variant, else its keys - the
-    "same order on every read (since 2026-11)
+    "same order on every read (since 2026-11); the section's variant
+    "restricts and orders them (since 2026-12)
+    DATA(lv_child_where) = build_key_condition( lt_names ).
+    IF is_child-variant_where IS NOT INITIAL.
+      lv_child_where = |{ lv_child_where } AND ( { is_child-variant_where } )|.
+    ENDIF.
     result = select_rows( entity_name    = is_child-entity-name
-                          where          = build_key_condition( lt_names )
+                          where          = lv_child_where
                           host           = create_host( entity_name = is_child-entity-name
                                                         values      = it_values )
                           with_selection = abap_true
-                          order_by       = /z2ui5/cl_rap_util=>get_default_order_by( is_child-entity ) ).
+                          order_by       = COND #( WHEN is_child-variant_order IS NOT INITIAL
+                                                   THEN is_child-variant_order
+                                                   ELSE /z2ui5/cl_rap_util=>get_default_order_by( is_child-entity ) ) ).
+
+  ENDMETHOD.
+
+
+  METHOD apply_child_variant.
+
+    DATA(lv_pv) = is_section-variant.
+    DATA lv_sv TYPE string.
+    IF is_section-variant_kind IS INITIAL.
+      RETURN.
+    ENDIF.
+    IF is_section-variant_kind = `SELECTION_PRESENTATION`.
+      READ TABLE cs_child-entity-sel_pres_variants INTO DATA(ls_spv) WITH KEY qualifier = is_section-variant.
+      IF sy-subrc <> 0.
+        RETURN.
+      ENDIF.
+      lv_pv = ls_spv-presentation_qualifier.
+      lv_sv = ls_spv-selection_qualifier.
+    ENDIF.
+
+    READ TABLE cs_child-entity-presentation_variants INTO DATA(ls_pv) WITH KEY qualifier = lv_pv.
+    IF sy-subrc = 0.
+      cs_child-max_items = ls_pv-max_items.
+      IF ls_pv-visualization_type = `LINEITEM`.
+        cs_child-line_item_qualifier = ls_pv-visualization_qualifier.
+      ENDIF.
+      IF ls_pv-sort_order IS NOT INITIAL.
+        DATA(ls_sorted_entity) = cs_child-entity.
+        ls_sorted_entity-sort_order = ls_pv-sort_order.
+        cs_child-variant_order = /z2ui5/cl_rap_util=>get_default_order_by( ls_sorted_entity ).
+      ENDIF.
+    ENDIF.
+    IF lv_sv IS NOT INITIAL.
+      READ TABLE cs_child-entity-selection_variants INTO DATA(ls_sv) WITH KEY qualifier = lv_sv.
+      IF sy-subrc = 0.
+        cs_child-variant_where = /z2ui5/cl_rap_util=>selection_variant_where( is_variant = ls_sv
+                                                                            it_fields  = cs_child-entity-fields ).
+      ENDIF.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD order_child_tree.
+
+    FIELD-SYMBOLS <lt_tree_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_tree_sorted> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_tree_value> TYPE any.
+    DATA lt_tree_nodes TYPE /z2ui5/cl_rap_util=>ty_t_tree_node.
+    DATA lr_tree_sorted TYPE REF TO data.
+    DATA lv_tree_parent TYPE string.
+    DATA lv_tree_node TYPE string.
+
+    IF is_child-hierarchy-node_field IS INITIAL OR is_child-hierarchy-parent_field IS INITIAL
+      OR rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN rows->* TO <lt_tree_rows>.
+    LOOP AT <lt_tree_rows> ASSIGNING FIELD-SYMBOL(<ls_tree_row>).
+      CLEAR: lv_tree_parent, lv_tree_node.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT is_child-hierarchy-node_field OF STRUCTURE <ls_tree_row> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        lv_tree_node = |{ <lv_tree_value> }|.
+      ENDIF.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT is_child-hierarchy-parent_field OF STRUCTURE <ls_tree_row> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED AND <lv_tree_value> IS NOT INITIAL.
+        lv_tree_parent = |{ <lv_tree_value> }|.
+      ENDIF.
+      APPEND VALUE #( key    = lv_tree_node
+                      parent = lv_tree_parent
+                      index  = sy-tabix ) TO lt_tree_nodes.
+    ENDLOOP.
+
+    CREATE DATA lr_tree_sorted LIKE <lt_tree_rows>.
+    ASSIGN lr_tree_sorted->* TO <lt_tree_sorted>.
+    LOOP AT /z2ui5/cl_rap_util=>build_tree( it_nodes   = lt_tree_nodes
+                                           expand_all = abap_true ) INTO DATA(ls_tree_node).
+      READ TABLE <lt_tree_rows> INDEX ls_tree_node-index ASSIGNING FIELD-SYMBOL(<ls_tree_source>).
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+      APPEND <ls_tree_source> TO <lt_tree_sorted> ASSIGNING FIELD-SYMBOL(<ls_tree_target>).
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT cs_row_flag-indent OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        <lv_tree_value> = /z2ui5/cl_rap_util=>get_tree_indent( ls_tree_node-level ).
+      ENDIF.
+    ENDLOOP.
+    "every row placed once - a cycle or a lost row keeps the order read
+    IF lines( <lt_tree_sorted> ) = lines( <lt_tree_rows> ).
+      <lt_tree_rows> = <lt_tree_sorted>.
+    ENDIF.
 
   ENDMETHOD.
 
@@ -4495,6 +6192,8 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       APPEND VALUE #( name = lv_flag_name
                       type = lo_flag ) TO lt_comp.
     ENDLOOP.
+    APPEND VALUE #( name = cs_row_flag-indent
+                    type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ) ) TO lt_comp.
     result = add_table_columns( data       = rows
                                 it_columns = lt_comp ).
     ASSIGN result->* TO <lt_out>.
@@ -4539,6 +6238,16 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
 
   METHOD render_child_cell.
+
+    "a file -> a link that downloads it (since 2026-12)
+    IF is_field-is_large_object = abap_true AND is_child-entity-keys IS NOT INITIAL.
+      render_file_cell( io_cells    = io_cells
+                        is_field    = is_field
+                        entity_name = is_child-entity-name
+                        key_fields  = is_child-entity-keys
+                        client      = client ).
+      RETURN.
+    ENDIF.
 
     DATA(lv_cell_path) = |\{{ is_field-name }\}|.
     "the fields the composition fills point at this record - not changed
@@ -4629,6 +6338,15 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
     ASSIGN lr_new->* TO FIELD-SYMBOL(<ls_new>).
+    "what the default function of the create by association answers
+    "(since 2026-12)
+    DATA(ls_add_context) = get_child_context( ls_child-association ).
+    IF ls_add_context-parent IS NOT INITIAL.
+      apply_create_defaults( EXPORTING entity_name = ls_child-entity-name
+                                       context     = ls_add_context
+                                       is_draft    = mv_draft
+                             CHANGING  row         = <ls_new> ).
+    ENDIF.
 
     "without draft: a new row, created on Save
     IF mv_draft = abap_false.
@@ -4663,6 +6381,8 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                      fields   = ls_child-entity-fields ).
       RETURN.
     ENDIF.
+    run_determine_actions( client  = client
+                           changed = VALUE #( ( to_upper( ls_child-association ) ) ) ).
     load_child_rows( ).
     render_page( client ).
 
@@ -4725,6 +6445,8 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                        fields   = ls_child-entity-fields ).
         RETURN.
       ENDIF.
+      run_determine_actions( client  = client
+                             changed = VALUE #( ( to_upper( ls_child-association ) ) ) ).
       load_child_rows( ).
       render_page( client ).
       RETURN.

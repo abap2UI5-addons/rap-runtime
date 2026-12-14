@@ -101,6 +101,8 @@ CLASS /z2ui5/cl_rap_list_report DEFINITION
         "added 2026-11: an action pressed in a row (args: the action, the
         "row's keys) - an empty key is a key, not "the selected rows"
         inline_action       TYPE string VALUE `INLINE_ACTION`,
+        "added 2026-12: the menu entry Export as PDF of the export button
+        export_pdf          TYPE string VALUE `EXPORT_PDF`,
       END OF cs_event.
 
     " when the list is read at the start (constructor initial_load; added
@@ -163,6 +165,9 @@ CLASS /z2ui5/cl_rap_list_report DEFINITION
         "tree (z2ui5_cl_rap_tree); with it the table does not grow, it
         "shows the loaded rows
         row_visible   TYPE string VALUE `ZZROW_VISIBLE`,
+        "added 2026-12: a time stamp in its time zone (or the user's), a
+        "time zone by its IANA code - the prefix and the field's position
+        stamp_prefix  TYPE string VALUE `ZZSTAMP_`,
       END OF cs_row_column.
 
     " a row of the define conditions dialog (added 2026-10, third round)
@@ -550,6 +555,24 @@ CLASS /z2ui5/cl_rap_list_report DEFINITION
       IMPORTING
         client TYPE REF TO /z2ui5/if_client.
 
+    "! every row that matches the filters (up to cv_export_max) with the
+    "! visible columns, as a PDF document the browser downloads - the menu
+    "! entry Export as PDF of the export button (added 2026-12)
+    METHODS on_export_pdf
+      IMPORTING
+        client TYPE REF TO /z2ui5/if_client.
+
+    "! the rows on_export and on_export_pdf write: every row that matches
+    "! the filters, in the list's order, up to cv_export_max - cut when
+    "! there were more. Not bound when they could not be read (the error
+    "! is shown) or a mandatory filter is missing (added 2026-12)
+    METHODS get_export_rows
+      IMPORTING
+        client TYPE REF TO /z2ui5/if_client
+      EXPORTING
+        rows   TYPE REF TO data
+        cut    TYPE abap_bool.
+
     "! the export button - in the table's toolbar
     METHODS render_export_button
       IMPORTING
@@ -693,6 +716,19 @@ CLASS /z2ui5/cl_rap_list_report DEFINITION
     "! the texts of the fields with @ObjectModel.text.association - a
     "! column cs_row_column-text_prefix and the field's position each
     METHODS apply_text_columns.
+
+    "! the time stamps (and the time zones) of the table as text - a column
+    "! cs_row_column-stamp_prefix and the field's position each (added
+    "! 2026-12)
+    METHODS apply_stamp_columns.
+
+    "! the column of the time stamp text of is_col - empty without one
+    "! (added 2026-12)
+    METHODS get_stamp_column
+      IMPORTING
+        is_col        TYPE /z2ui5/cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! the column of the association text of is_col - empty without one
     METHODS get_text_column
@@ -1040,6 +1076,10 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF client->check_on_event( cs_event-export_pdf ).
+      on_export_pdf( client ).
+      RETURN.
+    ENDIF.
     IF client->check_on_event( cs_event-export ).
       on_export( client ).
       RETURN.
@@ -1068,16 +1108,40 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    "the quick view of a row's contact or foreign key (since 2026-12)
+    "the quick view of a row's contact or foreign key (since 2026-12) -
+    "the row as the list shows it, a draft never activated included,
+    "else read
     IF client->check_on_event( cv_event_quick_view ).
       FIELD-SYMBOLS <lt_quick_rows> TYPE STANDARD TABLE.
+      FIELD-SYMBOLS <lv_quick_key> TYPE any.
+      DATA(lt_quick_keys) = get_event_keys( client     = client
+                                            key_fields = mt_row_key
+                                            index      = 4 ).
+      IF mr_data IS BOUND.
+        ASSIGN mr_data->* TO <lt_quick_rows>.
+        LOOP AT <lt_quick_rows> ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+          DATA(lv_quick_match) = abap_true.
+          LOOP AT lt_quick_keys INTO DATA(ls_quick_key).
+            UNASSIGN <lv_quick_key>.
+            ASSIGN COMPONENT ls_quick_key-name OF STRUCTURE <ls_quick_row> TO <lv_quick_key>.
+            IF <lv_quick_key> IS NOT ASSIGNED OR condense( |{ <lv_quick_key> }| ) <> condense( ls_quick_key-value ).
+              lv_quick_match = abap_false.
+              EXIT.
+            ENDIF.
+          ENDLOOP.
+          IF lv_quick_match = abap_true AND lt_quick_keys IS NOT INITIAL.
+            show_quick_view( client    = client
+                             is_entity = ms_entity
+                             row       = <ls_quick_row> ).
+            RETURN.
+          ENDIF.
+        ENDLOOP.
+      ENDIF.
       DATA(lr_quick_rows) = select_by_keys( entity_name = mv_cds_view
-                                            keys        = get_event_keys( client     = client
-                                                                          key_fields = mt_row_key
-                                                                          index      = 4 ) ).
+                                            keys        = lt_quick_keys ).
       IF lr_quick_rows IS BOUND.
         ASSIGN lr_quick_rows->* TO <lt_quick_rows>.
-        READ TABLE <lt_quick_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_quick_row>).
+        READ TABLE <lt_quick_rows> INDEX 1 ASSIGNING <ls_quick_row>.
         IF sy-subrc = 0.
           show_quick_view( client    = client
                            is_entity = ms_entity
@@ -1212,6 +1276,7 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
                                               it_fields = ms_entity-fields ).
       apply_row_states( ).
       apply_text_columns( ).
+      apply_stamp_columns( ).
       apply_analytics( lv_where ).
     ELSE.
       mv_count = `0`.
@@ -1464,26 +1529,11 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
 
   METHOD on_export.
 
-    IF get_missing_filters( ) IS NOT INITIAL.
-      RETURN.
-    ENDIF.
-    "every matching row, not only the loaded ones - in the list's order,
-    "up to cv_export_max: one more is read to know the file is cut, and
-    "the user is told (since 2026-11)
-    FIELD-SYMBOLS <lt_export> TYPE STANDARD TABLE.
-    DATA(lr_rows) = select_rows( entity_name = mv_cds_view
-                                 where       = get_where_clause( )
-                                 max_rows    = cv_export_max + 1
-                                 order_by    = get_order_by( ) ).
+    get_export_rows( EXPORTING client = client
+                     IMPORTING rows   = DATA(lr_rows)
+                               cut    = DATA(lv_cut) ).
     IF lr_rows IS NOT BOUND.
-      client->message_box_display( text = get_load_error( mv_cds_view )
-                                   type = `error` ).
       RETURN.
-    ENDIF.
-    ASSIGN lr_rows->* TO <lt_export>.
-    DATA(lv_cut) = xsdbool( lines( <lt_export> ) > cv_export_max ).
-    IF lv_cut = abap_true.
-      DELETE <lt_export> FROM cv_export_max + 1.
     ENDIF.
 
     DATA(lv_csv) = /z2ui5/cl_rap_util=>to_csv( data      = lr_rows
@@ -1504,14 +1554,93 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD on_export_pdf.
+
+    get_export_rows( EXPORTING client = client
+                     IMPORTING rows   = DATA(lr_rows)
+                               cut    = DATA(lv_cut) ).
+    IF lr_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+
+    "ASCII text - its UTF-8 bytes are the document
+    DATA(lv_pdf) = /z2ui5/cl_rap_util=>to_pdf( data      = lr_rows
+                                              it_fields = get_visible_columns( )
+                                              title     = mv_title ).
+    DATA(lv_base64) = /z2ui5/cl_rap_util=>base64_encode( /z2ui5/cl_rap_util=>to_utf8( lv_pdf ) ).
+    DATA(lv_name) = replace( val = mv_cds_view sub = `/` with = `_` occ = 0 ).
+    client->follow_up_action( val   = client->cs_event-download_b64_file
+                              t_arg = VALUE #( ( |data:application/pdf;base64,{ lv_base64 }| )
+                                               ( |{ to_lower( lv_name ) }.pdf| ) ) ).
+    IF lv_cut = abap_true.
+      client->message_box_display( text = replace( val  = get_text( cs_text-export_cut )
+                                                   sub  = `&1`
+                                                   with = |{ cv_export_max }| )
+                                   type = `warning` ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_export_rows.
+
+    FIELD-SYMBOLS <lt_export> TYPE STANDARD TABLE.
+
+    CLEAR: rows, cut.
+    IF get_missing_filters( ) IS NOT INITIAL.
+      RETURN.
+    ENDIF.
+    "every matching row, not only the loaded ones - in the list's order,
+    "up to cv_export_max: one more is read to know the file is cut, and
+    "the user is told (since 2026-11)
+    rows = select_rows( entity_name = mv_cds_view
+                        where       = get_where_clause( )
+                        max_rows    = cv_export_max + 1
+                        order_by    = get_order_by( ) ).
+    IF rows IS NOT BOUND.
+      client->message_box_display( text = get_load_error( mv_cds_view )
+                                   type = `error` ).
+      RETURN.
+    ENDIF.
+    ASSIGN rows->* TO <lt_export>.
+    cut = xsdbool( lines( <lt_export> ) > cv_export_max ).
+    IF cut = abap_true.
+      DELETE <lt_export> FROM cv_export_max + 1.
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD render_export_button.
-    io_toolbar->tag( `Button`
+    "as in Fiori elements: the button exports to a spreadsheet, its menu
+    "also as PDF (since 2026-12)
+    io_toolbar->ele( `MenuButton`
         )->a( n = `icon`
               v = `sap-icon://excel-attachment`
         )->a( n = `tooltip`
               t = get_text( cs_text-export )
-        )->a( n = `press`
-              v = client->_event( cs_event-export ) ).
+        )->a( n = `buttonMode`
+              v = `Split`
+        )->a( n = `useDefaultActionOnly`
+              v = `true`
+        )->a( n = `defaultAction`
+              v = client->_event( cs_event-export )
+        )->ele( `menu`
+            )->ele( `Menu`
+                )->tag( `MenuItem`
+                    )->a( n = `text`
+                          t = get_text( cs_text-export )
+                    )->a( n = `icon`
+                          v = `sap-icon://excel-attachment`
+                    )->a( n = `press`
+                          v = client->_event( cs_event-export )
+                )->tag( `MenuItem`
+                    )->a( n = `text`
+                          t = get_text( cs_text-export_pdf )
+                    )->a( n = `icon`
+                          v = `sap-icon://pdf-attachment`
+                    )->a( n = `press`
+                          v = client->_event( cs_event-export_pdf ) ).
   ENDMETHOD.
 
 
@@ -2995,6 +3124,14 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
                                    ELSE |\{{ ls_group_field-name }\}| ) ).
       ENDLOOP.
 
+    "#AS_CONNECTED_FIELDS -> the group's template, bound to the row
+    "(since 2026-12)
+    ELSEIF is_col-line_item_type = `AS_CONNECTED_FIELDS` AND is_col-line_item_value_qualifier IS NOT INITIAL.
+      lo_cell->tag( `Text`
+          )->a( n = `text`
+                v = get_connected_binding( it_fields = ms_entity-fields
+                                           qualifier = is_col-line_item_value_qualifier ) ).
+
     "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
     ELSEIF is_col-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( is_col ) = abap_true.
       render_data_point_cell( io_cells = lo_cell
@@ -3040,7 +3177,15 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
     ELSEIF is_col-line_item_type = `AS_CHART`.
       render_chart_cell( io_cells  = lo_cell
                          is_field  = is_col
-                         is_entity = ms_entity ).
+                         is_entity = ms_entity
+                         client    = client ).
+
+    "a time stamp in its time zone, a time zone by its IANA code (since
+    "2026-12)
+    ELSEIF get_stamp_column( is_col ) IS NOT INITIAL.
+      lo_cell->tag( `Text`
+          )->a( n = `text`
+                v = |\{{ get_stamp_column( is_col ) }\}| ).
 
     "#WITH_URL -> a link to the URL in another field
     ELSEIF is_col-line_item_type = `WITH_URL` AND is_col-line_item_url IS NOT INITIAL
@@ -4111,6 +4256,93 @@ CLASS /z2ui5/cl_rap_list_report IMPLEMENTATION.
     IF has_row_column( lv_column ) = abap_true.
       result = lv_column.
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD get_stamp_column.
+
+    IF is_col-is_timestamp = abap_false AND is_col-is_time_zone = abap_false.
+      RETURN.
+    ENDIF.
+    READ TABLE ms_entity-fields TRANSPORTING NO FIELDS WITH KEY name = is_col-name.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    DATA(lv_column) = |{ cs_row_column-stamp_prefix }{ sy-tabix }|.
+    IF has_row_column( lv_column ) = abap_true.
+      result = lv_column.
+    ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD apply_stamp_columns.
+
+    DATA lt_comp TYPE cl_abap_structdescr=>component_table.
+    DATA lt_fields TYPE /z2ui5/cl_rap_util=>ty_t_field_info.
+    DATA lt_columns TYPE string_table.
+    DATA lt_zone_names TYPE ty_t_name_value.
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_stamp_text> TYPE any.
+    FIELD-SYMBOLS <lv_stamp> TYPE any.
+
+    IF mr_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    DATA(lt_visible) = get_visible_columns( ).
+    LOOP AT ms_entity-fields INTO DATA(ls_field).
+      DATA(lv_position) = sy-tabix.
+      IF ( ls_field-is_timestamp = abap_false AND ls_field-is_time_zone = abap_false )
+        OR NOT line_exists( lt_visible[ name = ls_field-name ] ).
+        CONTINUE.
+      ENDIF.
+      APPEND ls_field TO lt_fields.
+      APPEND |{ cs_row_column-stamp_prefix }{ lv_position }| TO lt_columns.
+    ENDLOOP.
+    IF lt_fields IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_string) = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ).
+    LOOP AT lt_columns INTO DATA(lv_column).
+      APPEND VALUE #( name = lv_column type = lo_string ) TO lt_comp.
+    ENDLOOP.
+    add_row_columns( lt_comp ).
+
+    ASSIGN mr_data->* TO <lt_rows>.
+    LOOP AT <lt_rows> ASSIGNING FIELD-SYMBOL(<ls_row>).
+      LOOP AT lt_fields INTO ls_field.
+        lv_column = lt_columns[ sy-tabix ].
+        UNASSIGN: <lv_stamp_text>, <lv_stamp>.
+        ASSIGN COMPONENT lv_column OF STRUCTURE <ls_row> TO <lv_stamp_text>.
+        ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_stamp>.
+        IF <lv_stamp_text> IS NOT ASSIGNED OR <lv_stamp> IS NOT ASSIGNED OR <lv_stamp> IS INITIAL.
+          CONTINUE.
+        ENDIF.
+        IF ls_field-is_time_zone = abap_true.
+          "a time zone by its IANA code - read once per zone
+          DATA(lv_zone) = condense( |{ <lv_stamp> }| ).
+          READ TABLE lt_zone_names INTO DATA(ls_zone_name) WITH KEY name = lv_zone.
+          IF sy-subrc <> 0.
+            ls_zone_name = VALUE #( name  = lv_zone
+                                    value = get_iana_time_zone( lv_zone ) ).
+            IF ls_zone_name-value IS INITIAL.
+              ls_zone_name-value = lv_zone.
+            ENDIF.
+            APPEND ls_zone_name TO lt_zone_names.
+          ENDIF.
+          <lv_stamp_text> = ls_zone_name-value.
+        ELSEIF ls_field-time_zone_ref IS NOT INITIAL.
+          <lv_stamp_text> = format_in_time_zone( val       = <lv_stamp>
+                                                 time_zone = get_stamp_zone( is_field = ls_field
+                                                                             record   = <ls_row> ) ).
+        ENDIF.
+        IF <lv_stamp_text> IS INITIAL AND ls_field-is_timestamp = abap_true.
+          <lv_stamp_text> = format_timestamp( <lv_stamp> ).
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
 
   ENDMETHOD.
 

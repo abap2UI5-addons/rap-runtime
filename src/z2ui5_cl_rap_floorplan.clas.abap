@@ -1136,6 +1136,17 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         row       TYPE any OPTIONAL
         state     TYPE string OPTIONAL.
 
+    "! a @UI.connectedFields group (qualifier) of it_fields as the text
+    "! binding of a table cell: its template with each {name} bound to
+    "! the row's field - without one the fields joined by a slash (added
+    "! 2026-12)
+    METHODS get_connected_binding
+      IMPORTING
+        it_fields     TYPE z2ui5_cl_rap_util=>ty_t_field_info
+        qualifier     TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! whether the frontend runs SAPUI5 - only it ships the libraries
     "! sap.suite.ui.microchart is one of (added 2026-12)
     METHODS is_sapui5
@@ -4793,6 +4804,39 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
     io_cells->tag( `Text`
         )->a( n = `text`
               v = |\{{ COND #( WHEN ls_measure-name IS NOT INITIAL THEN ls_measure-name ELSE is_field-name ) }\}| ).
+
+  ENDMETHOD.
+
+
+  METHOD get_connected_binding.
+
+    DATA lt_bindings TYPE string_table.
+
+    LOOP AT it_fields INTO DATA(ls_field).
+      READ TABLE ls_field-connected_fields INTO DATA(ls_connected) WITH KEY qualifier = qualifier.
+      IF sy-subrc <> 0.
+        CONTINUE.
+      ENDIF.
+      IF ls_connected-template IS NOT INITIAL AND result IS INITIAL.
+        result = ls_connected-template.
+      ENDIF.
+      APPEND |\{{ ls_field-name }\}| TO lt_bindings.
+    ENDLOOP.
+    IF result IS INITIAL.
+      result = concat_lines_of( table = lt_bindings
+                                sep   = ` / ` ).
+      RETURN.
+    ENDIF.
+    "each {name} of the template: the field that has it
+    LOOP AT it_fields INTO ls_field.
+      READ TABLE ls_field-connected_fields INTO ls_connected WITH KEY qualifier = qualifier.
+      IF sy-subrc = 0.
+        result = replace( val  = result
+                          sub  = |\{{ ls_connected-name }\}|
+                          with = |\{{ ls_field-name }\}|
+                          occ  = 0 ).
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 

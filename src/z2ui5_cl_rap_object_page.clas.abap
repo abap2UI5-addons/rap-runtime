@@ -5513,6 +5513,37 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       ELSEIF ls_field-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
         render_data_point_cell( io_cells = lo_child_cell
                                 is_field = ls_field ).
+      "#AS_CONNECTED_FIELDS -> the group's template, bound to the row
+      "(since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_CONNECTED_FIELDS` AND ls_field-line_item_value_qualifier IS NOT INITIAL.
+        lo_child_cell->tag( `Text`
+            )->a( n = `text`
+                  v = get_connected_binding( it_fields = ls_child-entity-fields
+                                             qualifier = ls_field-line_item_value_qualifier ) ).
+      "#AS_FIELDGROUP -> the fields of the group, one under the other
+      "(since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_FIELDGROUP` AND ls_field-line_item_value_qualifier IS NOT INITIAL.
+        DATA(lo_child_group) = lo_child_cell->ele( `VBox` ).
+        LOOP AT z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ls_child-entity-fields
+                                                           qualifier = ls_field-line_item_value_qualifier )
+             INTO DATA(ls_child_group_field).
+          lo_child_group->tag( `Text`
+              )->a( n = `text`
+                    v = COND string( WHEN ls_child_group_field-text_element IS NOT INITIAL
+                                       AND line_exists( ls_child-entity-fields[ name = ls_child_group_field-text_element ] )
+                                     THEN |\{{ ls_child_group_field-text_element }\} (\{{ ls_child_group_field-name }\})|
+                                     ELSE |\{{ ls_child_group_field-name }\}| ) ).
+        ENDLOOP.
+      "#WITH_URL -> a link to the URL in another field (since 2026-12)
+      ELSEIF ls_field-line_item_type = `WITH_URL` AND ls_field-line_item_url IS NOT INITIAL
+        AND line_exists( ls_child-entity-fields[ name = ls_field-line_item_url ] ).
+        lo_child_cell->tag( `Link`
+            )->a( n = `text`
+                  v = |\{{ ls_field-name }\}|
+            )->a( n = `href`
+                  v = |\{{ ls_field-line_item_url }\}|
+            )->a( n = `target`
+                  v = `_blank` ).
       "#AS_CONTACT, or a foreign key whose target has a quick view -> a
       "link that opens it (since 2026-12)
       ELSEIF ls_child-entity-keys IS NOT INITIAL

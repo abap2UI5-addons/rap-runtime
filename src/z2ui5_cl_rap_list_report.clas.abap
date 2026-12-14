@@ -2995,6 +2995,14 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                                    ELSE |\{{ ls_group_field-name }\}| ) ).
       ENDLOOP.
 
+    "#AS_CONNECTED_FIELDS -> the group's template, bound to the row
+    "(since 2026-12)
+    ELSEIF is_col-line_item_type = `AS_CONNECTED_FIELDS` AND is_col-line_item_value_qualifier IS NOT INITIAL.
+      lo_cell->tag( `Text`
+          )->a( n = `text`
+                v = get_connected_binding( it_fields = ms_entity-fields
+                                           qualifier = is_col-line_item_value_qualifier ) ).
+
     "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
     ELSEIF is_col-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( is_col ) = abap_true.
       render_data_point_cell( io_cells = lo_cell

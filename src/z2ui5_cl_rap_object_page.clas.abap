@@ -600,6 +600,14 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! a draft of the root without an active record was opened: its keys
+    "! are kept (z2ui5_cl_rap_variant=>remember_new_draft), so the list
+    "! shows it until it is activated or discarded. Redefine it to keep
+    "! nothing (since 2026-12)
+    METHODS remember_new_draft
+      IMPORTING
+        keys TYPE ty_t_name_value.
+
     "! the keys of the root instance of the business object
     METHODS get_root_keys
       RETURNING
@@ -1743,8 +1751,23 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     IF resume_draft( ) = abap_false.
       CLEAR ms_data->*.
       mv_not_found = abap_true.
+      RETURN.
     ENDIF.
+    "the list does not read it with the active records - it is kept until
+    "the list finds it activated or discarded (since 2026-12)
+    "as the list compares them: the keys read from the record
+    remember_new_draft( get_keys_of_row( entity_name = mv_entity_name
+                                         row         = ms_data->* ) ).
 
+  ENDMETHOD.
+
+
+  METHOD remember_new_draft.
+    IF to_upper( get_bdef( ) ) <> to_upper( mv_entity_name ).
+      RETURN.
+    ENDIF.
+    z2ui5_cl_rap_variant=>remember_new_draft( entity_name = mv_entity_name
+                                              keys        = keys ).
   ENDMETHOD.
 
 

@@ -465,6 +465,15 @@ CLASS z2ui5_cl_rap_list_report DEFINITION
     "! methods below)
     METHODS apply_row_states.
 
+    "! the user's drafts without an active record (z2ui5_cl_rap_variant=>
+    "! read_new_drafts) on top of the rows read, while the list is not
+    "! restricted by a filter, a search or a view - the SELECT does not
+    "! find them. Those activated or discarded since are no longer kept
+    "! (since 2026-12)
+    METHODS add_new_drafts
+      IMPORTING
+        where TYPE string.
+
     "! the draft status of the rows of data: from the draft fields the
     "! entity has (HASDRAFTENTITY, DRAFTENTITYLASTCHANGEDBY), else from
     "! their drafts read back - another user's by who changed it last
@@ -1156,6 +1165,7 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
       FIELD-SYMBOLS <lt_data> TYPE STANDARD TABLE.
       ASSIGN mr_data->* TO <lt_data>.
       mv_more = xsdbool( lv_count > lines( <lt_data> ) ).
+      add_new_drafts( lv_where ).
       "the files stay on the server - the object page reads them (since
       "2026-10, third round)
       z2ui5_cl_rap_util=>clear_large_objects( data      = mr_data
@@ -3153,6 +3163,103 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
     ENDIF.
 
     update_action_state( ).
+
+  ENDMETHOD.
+
+
+  METHOD add_new_drafts.
+
+    FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_hosts> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lt_drafts> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_has_draft> TYPE any.
+    DATA lt_active_keys TYPE string_table.
+    DATA lt_found_keys TYPE string_table.
+    DATA lt_gone TYPE z2ui5_cl_rap_variant=>ty_t_draft_keys.
+
+    IF mv_is_draft_bo = abap_false OR mr_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    "not restricted - or by the editing status own drafts only
+    DATA(lv_status) = to_upper( mv_editing_status ).
+    IF NOT ( lv_status IS INITIAL OR lv_status = z2ui5_cl_rap_util=>cs_editing_status-all
+          OR lv_status = z2ui5_cl_rap_util=>cs_editing_status-own_draft ).
+      RETURN.
+    ENDIF.
+    DATA(lv_status_where) = get_editing_status_where( ).
+    IF NOT ( where IS INITIAL OR ( lv_status_where IS NOT INITIAL AND where = |( { lv_status_where } )| ) ).
+      RETURN.
+    ENDIF.
+    DATA(lt_new) = z2ui5_cl_rap_variant=>read_new_drafts( mv_cds_view ).
+    IF lt_new IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    "the drafts, read back by their keys
+    DATA(lr_hosts) = create_entity_table( mv_cds_view ).
+    IF lr_hosts IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_hosts->* TO <lt_hosts>.
+    LOOP AT lt_new INTO DATA(lt_new_keys).
+      DATA(lr_new_host) = create_host( entity_name = mv_cds_view
+                                       values      = lt_new_keys ).
+      IF lr_new_host IS NOT BOUND.
+        APPEND lt_new_keys TO lt_gone.
+        CONTINUE.
+      ENDIF.
+      ASSIGN lr_new_host->* TO FIELD-SYMBOL(<ls_new_host>).
+      APPEND INITIAL LINE TO <lt_hosts> ASSIGNING FIELD-SYMBOL(<ls_host_line>).
+      MOVE-CORRESPONDING <ls_new_host> TO <ls_host_line>.
+    ENDLOOP.
+    DATA(lr_drafts) = read_drafts( entity_name = mv_cds_view
+                                   rows        = lr_hosts ).
+    IF lr_drafts IS NOT BOUND.
+      "the drafts could not be read - kept for the next time
+      RETURN.
+    ENDIF.
+    ASSIGN lr_drafts->* TO <lt_drafts>.
+
+    ASSIGN mr_data->* TO <lt_rows>.
+    LOOP AT <lt_rows> ASSIGNING FIELD-SYMBOL(<ls_active>).
+      APPEND concat_lines_of( table = VALUE string_table(
+        FOR ls_a IN get_keys_of_row( entity_name = mv_cds_view row = <ls_active> ) ( ls_a-value ) ) sep = `|` )
+        TO lt_active_keys.
+    ENDLOOP.
+    DATA(lv_added) = 0.
+    LOOP AT <lt_drafts> ASSIGNING FIELD-SYMBOL(<ls_new_draft>).
+      DATA(lv_new_key) = concat_lines_of( table = VALUE string_table(
+        FOR ls_d IN get_keys_of_row( entity_name = mv_cds_view row = <ls_new_draft> ) ( ls_d-value ) ) sep = `|` ).
+      APPEND lv_new_key TO lt_found_keys.
+      "activated meanwhile: the list has it
+      IF line_exists( lt_active_keys[ table_line = lv_new_key ] ).
+        CONTINUE.
+      ENDIF.
+      INSERT INITIAL LINE INTO <lt_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_new_row>).
+      MOVE-CORRESPONDING <ls_new_draft> TO <ls_new_row>.
+      UNASSIGN <lv_has_draft>.
+      ASSIGN COMPONENT `HASDRAFTENTITY` OF STRUCTURE <ls_new_row> TO <lv_has_draft>.
+      IF <lv_has_draft> IS ASSIGNED.
+        <lv_has_draft> = abap_true.
+      ENDIF.
+      lv_added = lv_added + 1.
+    ENDLOOP.
+    mv_count = |{ CONV i( mv_count ) + lv_added }|.
+
+    "activated or discarded: no longer kept
+    LOOP AT <lt_hosts> ASSIGNING FIELD-SYMBOL(<ls_kept_host>).
+      DATA(lv_kept_key) = concat_lines_of( table = VALUE string_table(
+        FOR ls_h IN get_keys_of_row( entity_name = mv_cds_view row = <ls_kept_host> ) ( ls_h-value ) ) sep = `|` ).
+      IF NOT line_exists( lt_found_keys[ table_line = lv_kept_key ] )
+        OR line_exists( lt_active_keys[ table_line = lv_kept_key ] ).
+        APPEND get_keys_of_row( entity_name = mv_cds_view
+                                row         = <ls_kept_host> ) TO lt_gone.
+      ENDIF.
+    ENDLOOP.
+    IF lt_gone IS NOT INITIAL.
+      z2ui5_cl_rap_variant=>forget_new_drafts( entity_name = mv_cds_view
+                                               drafts      = lt_gone ).
+    ENDIF.
 
   ENDMETHOD.
 

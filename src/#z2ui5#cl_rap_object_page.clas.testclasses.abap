@@ -51,6 +51,7 @@ CLASS ltcl_object_page DEFINITION FINAL
     METHODS dirty_only_with_changes    FOR TESTING RAISING cx_static_check.
     METHODS header_group_no_section    FOR TESTING RAISING cx_static_check.
     METHODS value_list_fields          FOR TESTING RAISING cx_static_check.
+    METHODS micro_charts               FOR TESTING RAISING cx_static_check.
 
 ENDCLASS.
 
@@ -617,6 +618,69 @@ CLASS ltcl_object_page IMPLEMENTATION.
     cl_abap_unit_assert=>assert_differs( act = mo_cut->get_value_list_key( it_fields = mo_cut->ms_entity-fields
                                                                            record    = ls_record )
                                          exp = lv_open ).
+
+  ENDMETHOD.
+
+  METHOD micro_charts.
+
+    " which chart gets a micro chart where - the XML it renders needs the
+    " core's context class, which is not transpiled here
+    TYPES:
+      BEGIN OF ty_s_point,
+        dim    TYPE c LENGTH 4,
+        amount TYPE i,
+        target TYPE i,
+        crit   TYPE i,
+      END OF ty_s_point.
+    TYPES ty_t_point TYPE STANDARD TABLE OF ty_s_point WITH EMPTY KEY.
+
+    DATA(ls_entity) = VALUE /z2ui5/cl_rap_util=>ty_s_entity_info(
+      fields = VALUE #( ( name = `AMOUNT` datapoint_target_field = `TARGET` datapoint_crit_field = `CRIT` )
+                        ( name = `TARGET` )
+                        ( name = `DIM` ) ) ).
+    DATA(lr_record) = NEW ty_s_point( dim = 'A' amount = 40 target = 50 crit = 2 ).
+    DATA(lr_rows) = NEW ty_t_point( ( dim = 'A' amount = 10 crit = 3 )
+                                    ( dim = 'B' amount = 20 crit = 1 ) ).
+
+    "one record, or the row of a table cell
+    cl_abap_unit_assert=>assert_true( mo_cut->render_micro_chart(
+        io_parent = /z2ui5/cl_ui5_view_builder=>factory( )
+        is_chart  = VALUE #( chart_type = `#BULLET` measures = VALUE #( ( `AMOUNT` ) ) )
+        is_entity = ls_entity
+        record    = lr_record ) ).
+    cl_abap_unit_assert=>assert_true( mo_cut->render_micro_chart(
+        io_parent  = /z2ui5/cl_ui5_view_builder=>factory( )
+        is_chart   = VALUE #( chart_type = `#DONUT` measures = VALUE #( ( `AMOUNT` ) ) )
+        is_entity  = ls_entity
+        is_binding = abap_true ) ).
+    "rows
+    cl_abap_unit_assert=>assert_true( mo_cut->render_micro_chart(
+        io_parent = /z2ui5/cl_ui5_view_builder=>factory( )
+        is_chart  = VALUE #( chart_type = `#BAR_STACKED` measures = VALUE #( ( `AMOUNT` ) ) )
+        is_entity = ls_entity
+        rows      = lr_rows ) ).
+
+    "none for a chart type without one, for rows in a cell, for a record
+    "chart without its record, for an unknown measure
+    cl_abap_unit_assert=>assert_false( mo_cut->render_micro_chart(
+        io_parent = /z2ui5/cl_ui5_view_builder=>factory( )
+        is_chart  = VALUE #( chart_type = `#SCATTER` measures = VALUE #( ( `AMOUNT` ) ) )
+        is_entity = ls_entity
+        rows      = lr_rows ) ).
+    cl_abap_unit_assert=>assert_false( mo_cut->render_micro_chart(
+        io_parent  = /z2ui5/cl_ui5_view_builder=>factory( )
+        is_chart   = VALUE #( chart_type = `#COLUMN` measures = VALUE #( ( `AMOUNT` ) ) )
+        is_entity  = ls_entity
+        is_binding = abap_true ) ).
+    cl_abap_unit_assert=>assert_false( mo_cut->render_micro_chart(
+        io_parent = /z2ui5/cl_ui5_view_builder=>factory( )
+        is_chart  = VALUE #( chart_type = `#BULLET` measures = VALUE #( ( `AMOUNT` ) ) )
+        is_entity = ls_entity ) ).
+    cl_abap_unit_assert=>assert_false( mo_cut->render_micro_chart(
+        io_parent = /z2ui5/cl_ui5_view_builder=>factory( )
+        is_chart  = VALUE #( chart_type = `#BULLET` measures = VALUE #( ( `OTHER` ) ) )
+        is_entity = ls_entity
+        record    = lr_record ) ).
 
   ENDMETHOD.
 

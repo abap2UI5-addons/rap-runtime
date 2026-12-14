@@ -169,7 +169,9 @@ INTERFACE /z2ui5/if_rap_ext
 
   "! the determine actions of entity_name to run in the draft after a
   "! change (BDEF side effects { determine action ... executed on ...
-  "! }; the BDEF source is not read): name the field whose change runs it
+  "! }) - on top of those the object page reads from the BDEF source
+  "! where it can (on-premise, through ADT; never in ABAP Cloud): name the
+  "! field whose change runs it
   "! - or a composition (_Child): a row of it added or deleted, * every
   "! change - value the determine action. The page shows what they
   "! changed and their messages (since 2026-12)

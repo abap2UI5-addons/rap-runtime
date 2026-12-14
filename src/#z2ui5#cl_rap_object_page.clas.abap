@@ -81,6 +81,12 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         "added 2026-11: the answer to "discard your changes?" on Cancel
         "without draft
         cancel_decision   TYPE string VALUE `CANCEL_DECISION`,
+        "added 2026-12: an action of a chart of an association - args the
+        "association, the chart's qualifier and the action
+        chart_action      TYPE string VALUE `CHART_ACTION`,
+        "added 2026-12: a node of a child table with a hierarchy expanded
+        "or collapsed - args the section's component and the node
+        child_tree_toggle TYPE string VALUE `CHILD_TREE_TOGGLE`,
       END OF cs_event.
 
     " the columns of a row of a child table beside the entity's own (added
@@ -95,6 +101,11 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         new       TYPE string VALUE `ZZNEWKZ`,
         "added 2026-12: the indent of a row of a hierarchy (a CSS size)
         indent    TYPE string VALUE `ZZINDENT`,
+        "added 2026-12: of a row of a hierarchy whether it is expanded
+        "(expanded, collapsed, empty for a leaf) and hidden (a collapsed
+        "ancestor)
+        expand    TYPE string VALUE `ZZEXPAND`,
+        hidden    TYPE string VALUE `ZZHIDDEN`,
       END OF cs_row_flag.
 
     " a token of the MultiInput of a 1:n child: key - the child's key
@@ -303,6 +314,16 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
     "! parameter dialog - empty for an action of this record (added
     "! 2026-10, third round)
     DATA mv_pending_child TYPE string.
+    "! the association of the chart of the action waiting for its
+    "! parameter dialog (added 2026-12)
+    DATA mv_pending_chart TYPE string.
+    "! the collapsed nodes of the child tables with a hierarchy: name the
+    "! section's component, value the node (added 2026-12)
+    DATA mt_child_collapsed TYPE ty_t_name_value.
+    "! the side effects of the record's behavior and whether they were
+    "! read (get_side_effects; added 2026-12)
+    DATA mt_side_effects TYPE /z2ui5/cl_rap_util=>ty_t_side_effect.
+    DATA mv_side_effects_read TYPE abap_bool.
     "! reload_data found no record (and no draft) by the keys, or the read
     "! failed (mv_read_error) - added 2026-11; a redefined reload_data
     "! that does not call it leaves it false
@@ -480,6 +501,28 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
       IMPORTING
         client TYPE REF TO /z2ui5/if_client
         param  TYPE REF TO data OPTIONAL.
+
+    "! an action of a chart of an association (cs_event-chart_action) on
+    "! the chart's rows - its parameter first (added 2026-12)
+    METHODS on_chart_action
+      IMPORTING
+        client TYPE REF TO /z2ui5/if_client.
+
+    "! run the pending action of the chart of mv_pending_chart on its rows
+    "! (added 2026-12)
+    METHODS execute_chart_action
+      IMPORTING
+        client TYPE REF TO /z2ui5/if_client
+        param  TYPE REF TO data OPTIONAL.
+
+    "! the entity of the association a chart shows and its rows - er_rows
+    "! initial when it has none (added 2026-12)
+    METHODS read_chart_rows
+      IMPORTING
+        association TYPE string
+      EXPORTING
+        es_entity   TYPE /z2ui5/cl_rap_util=>ty_s_entity_info
+        er_rows     TYPE REF TO data.
 
     "! the buttons of it_actions, by position (get_action_entries): a
     "! button per action, its criticality its type, and a MenuButton per
@@ -885,8 +928,9 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         is_section TYPE ty_s_section
         client     TYPE REF TO /z2ui5/if_client.
 
-    "! a #CHART_REFERENCE - sap.m, no micro chart: without association the
-    "! record's measures, each a progress against its data point's target or
+    "! a #CHART_REFERENCE - on SAPUI5 the micro chart of Fiori elements
+    "! (render_micro_chart), else sap.m: without association the record's
+    "! measures, each a progress against its data point's target or
     "! maximum; with one a bar per row of its target - the first dimension
     "! and the first measure (added 2026-12)
     METHODS render_chart_reference
@@ -923,8 +967,9 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         VALUE(result) TYPE string_table.
 
     "! the determine actions to run in the draft after a change - name the
-    "! field or composition that runs it, value the action (extension
-    "! get_determine_actions; since 2026-12)
+    "! field or composition that runs it, value the action: those of the
+    "! BDEF's side effects (get_side_effects), then the extension
+    "! (get_determine_actions; since 2026-12)
     METHODS get_determine_actions
       RETURNING
         VALUE(result) TYPE ty_t_name_value.
@@ -938,6 +983,12 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
         changed       TYPE string_table
       RETURNING
         VALUE(result) TYPE abap_bool.
+
+    "! the side effects { } of the record's behavior, read once per page
+    "! (z2ui5_cl_rap_util=>read_side_effects; added 2026-12)
+    METHODS get_side_effects
+      RETURNING
+        VALUE(result) TYPE /z2ui5/cl_rap_util=>ty_t_side_effect.
 
     "! a field marked for get_side_effect_fields changed: its value into
     "! the draft, the draft read back - with what its determinations
@@ -1050,7 +1101,9 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
 
     "! the rows of a child with a hierarchy (is_child-hierarchy) as a
     "! tree, depth first, each indented by its level (cs_row_flag-indent)
-    "! - z2ui5_cl_rap_util=>build_tree, every node expanded (since 2026-12)
+    "! - z2ui5_cl_rap_util=>build_tree; expanded but the nodes collapsed
+    "! in mt_child_collapsed, whose descendants are hidden
+    "! (cs_row_flag-expand, -hidden) (since 2026-12)
     "! what the variant of the section of is_section sets for its table:
     "! the columns' @UI.lineItem, the restriction, the order and the page
     "! size into cs_child (since 2026-12)
@@ -1064,6 +1117,13 @@ CLASS /z2ui5/cl_rap_object_page DEFINITION
       IMPORTING
         is_child TYPE ty_s_child
         rows     TYPE REF TO data.
+
+    "! a node of a child table with a hierarchy expanded or collapsed
+    "! (cs_event-child_tree_toggle) - its descendants shown or hidden
+    "! (added 2026-12)
+    METHODS on_child_tree_toggle
+      IMPORTING
+        client TYPE REF TO /z2ui5/if_client.
 
     "! the cell of a child table in edit mode - an input for a field the
     "! row may change (cs_row_flag), a key only on a new row
@@ -1221,6 +1281,12 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
 
   METHOD /z2ui5/if_app~main.
+
+    "the time stamps changed in their time zone go into the record first
+    "(since 2026-12)
+    IF ms_data IS BOUND AND mt_stamp_input IS NOT INITIAL.
+      apply_stamp_input( CHANGING target = ms_data->* ).
+    ENDIF.
 
     IF client->check_on_init( ).
       IF ms_data IS NOT BOUND.
@@ -1726,6 +1792,16 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF client->check_on_event( cs_event-chart_action ).
+      on_chart_action( client ).
+      RETURN.
+    ENDIF.
+
+    IF client->check_on_event( cs_event-child_tree_toggle ).
+      on_child_tree_toggle( client ).
+      RETURN.
+    ENDIF.
+
     "returning from a called app or a restored bookmark: check_on_init( ) is
     "false here and the browser still shows the OTHER app's view, so the view
     "has to be built again - a model push would reach nothing
@@ -1765,13 +1841,16 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
             IF lo_dialog->was_confirmed( ) AND mv_pending_child IS NOT INITIAL.
               execute_child_action( client = client
                                     param  = lo_dialog->result( ) ).
+            ELSEIF lo_dialog->was_confirmed( ) AND mv_pending_chart IS NOT INITIAL.
+              execute_chart_action( client = client
+                                    param  = lo_dialog->result( ) ).
             ELSEIF lo_dialog->was_confirmed( ).
               execute_action( client = client
                               param  = lo_dialog->result( ) ).
             ENDIF.
           CATCH cx_root ##NO_HANDLER.
         ENDTRY.
-        CLEAR: mv_pending_action, mv_pending_child.
+        CLEAR: mv_pending_action, mv_pending_child, mv_pending_chart.
         "the action created a record - its object page is on its way
         IF mv_opened_created = abap_true.
           CLEAR mv_opened_created.
@@ -2619,7 +2698,7 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
     "only an action this page offers, whatever the event names
     mv_pending_action = client->get_event_arg( ).
-    CLEAR mv_pending_child.
+    CLEAR: mv_pending_child, mv_pending_chart.
     DATA(lt_actions) = get_record_actions( ).
     READ TABLE lt_actions INTO DATA(ls_action) WITH KEY name = mv_pending_action.
     IF sy-subrc <> 0.
@@ -2684,6 +2763,15 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                                            THEN ls_with_entry-label
                                            ELSE ls_with_entry-action )
                           source = `WITH_ACTION` ) TO result.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+
+    "the actions of the record's own charts (since 2026-12)
+    LOOP AT ms_entity-charts INTO DATA(ls_own_chart).
+      LOOP AT ls_own_chart-actions INTO DATA(ls_chart_action).
+        IF NOT line_exists( result[ name = ls_chart_action-name ] ).
+          APPEND ls_chart_action TO result.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
@@ -2840,6 +2928,132 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
     render_page( client ).
+
+  ENDMETHOD.
+
+
+  METHOD on_chart_action.
+
+    DATA ls_chart_entity TYPE /z2ui5/cl_rap_util=>ty_s_entity_info.
+
+    "arg 1 the association, arg 2 the chart's qualifier, arg 3 the action -
+    "one the chart offers
+    DATA(lv_association) = to_upper( client->get_event_arg( ) ).
+    DATA lr_rows TYPE REF TO data.
+    read_chart_rows( EXPORTING association = lv_association
+                     IMPORTING es_entity   = ls_chart_entity
+                               er_rows     = lr_rows ).
+    READ TABLE ls_chart_entity-charts INTO DATA(ls_chart) WITH KEY qualifier = client->get_event_arg( 2 ).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    READ TABLE ls_chart-actions INTO DATA(ls_action) WITH KEY name = client->get_event_arg( 3 ).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    mv_pending_action = ls_action-name.
+    mv_pending_chart = lv_association.
+    CLEAR mv_pending_child.
+
+    DATA(ls_context) = get_child_context( lv_association ).
+    CLEAR: ls_context-association, ls_context-parent_fields.
+    IF lacks_action_rows( entity_name = ls_chart_entity-name
+                          action      = mv_pending_action
+                          context     = ls_context
+                          rows        = lr_rows ) = abap_true.
+      CLEAR: mv_pending_action, mv_pending_chart.
+      show_messages( client   = client
+                     messages = VALUE #( ( get_text( cs_text-no_selection ) ) ) ).
+      RETURN.
+    ENDIF.
+
+    DATA(lr_param) = create_action_parameter( entity_name = ls_chart_entity-name
+                                              action      = mv_pending_action
+                                              context     = ls_context ).
+    IF lr_param IS BOUND.
+      ASSIGN lr_param->* TO FIELD-SYMBOL(<ls_param>).
+      apply_action_defaults( EXPORTING entity_name = ls_chart_entity-name
+                                       action      = mv_pending_action
+                                       rows        = lr_rows
+                                       context     = ls_context
+                                       is_draft    = mv_draft
+                             CHANGING  param       = <ls_param> ).
+      call_action_dialog( client = client
+                          param  = <ls_param>
+                          title  = ls_action-label ).
+      RETURN.
+    ENDIF.
+
+    execute_chart_action( client ).
+    CLEAR: mv_pending_action, mv_pending_chart.
+    IF mv_opened_created = abap_true.
+      CLEAR mv_opened_created.
+      RETURN.
+    ENDIF.
+    render_page( client ).
+
+  ENDMETHOD.
+
+
+  METHOD execute_chart_action.
+
+    DATA ls_chart_entity TYPE /z2ui5/cl_rap_util=>ty_s_entity_info.
+
+    DATA lr_rows TYPE REF TO data.
+    read_chart_rows( EXPORTING association = mv_pending_chart
+                     IMPORTING es_entity   = ls_chart_entity
+                               er_rows     = lr_rows ).
+    IF ls_chart_entity-name IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_context) = get_child_context( mv_pending_chart ).
+    CLEAR: ls_context-association, ls_context-parent_fields.
+    DATA(ls_result) = run_action( entity_name = ls_chart_entity-name
+                                  action      = mv_pending_action
+                                  rows        = lr_rows
+                                  param       = param
+                                  context     = ls_context ).
+    reload_data( ).
+    ms_data_backup->* = ms_data->*.
+    load_child_rows( ).
+    IF ls_result-success = abap_true.
+      mv_saved = abap_true.
+      IF ls_result-keys IS NOT INITIAL.
+        open_created( client      = client
+                      entity_name = ls_chart_entity-name
+                      keys        = ls_result-keys
+                      context     = ls_context ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    show_action_result( client    = client
+                        is_result = ls_result
+                        fields    = ms_entity-fields ).
+
+  ENDMETHOD.
+
+
+  METHOD read_chart_rows.
+
+    CLEAR: es_entity, er_rows.
+    IF association IS INITIAL OR ms_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    DATA(lv_target) = to_upper( get_association_target( association ) ).
+    IF lv_target IS INITIAL.
+      RETURN.
+    ENDIF.
+    DATA(ls_rows_child) = VALUE ty_s_child( association = to_upper( association )
+                                            entity      = get_child_entity( lv_target )
+                                            read_only   = abap_true ).
+    es_entity = ls_rows_child-entity.
+    get_child_filter( EXPORTING is_child  = ls_rows_child
+                      IMPORTING et_values = DATA(lt_values) ).
+    IF lt_values IS INITIAL.
+      RETURN.
+    ENDIF.
+    er_rows = read_child_rows( is_child  = ls_rows_child
+                               it_values = lt_values ).
 
   ENDMETHOD.
 
@@ -3280,6 +3494,13 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     ENDIF.
     IF is_field-is_time_zone = abap_true AND val IS NOT INITIAL.
       result = get_iana_time_zone( |{ val }| ).
+      IF result IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    "a time stamp in the user's time zone - also a UTCLONG (since 2026-12)
+    IF is_field-is_timestamp = abap_true.
+      result = format_timestamp( val ).
       IF result IS NOT INITIAL.
         RETURN.
       ENDIF.
@@ -4037,21 +4258,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     IF association IS INITIAL.
       ls_chart_entity = ms_entity.
     ELSE.
-      DATA(lv_target) = to_upper( get_association_target( association ) ).
-      IF lv_target IS INITIAL.
-        RETURN.
-      ENDIF.
-      DATA(ls_rows_child) = VALUE ty_s_child( association = to_upper( association )
-                                              entity      = get_child_entity( lv_target )
-                                              read_only   = abap_true ).
-      ls_chart_entity = ls_rows_child-entity.
-      get_child_filter( EXPORTING is_child  = ls_rows_child
-                        IMPORTING et_values = DATA(lt_values) ).
-      IF lt_values IS INITIAL.
-        RETURN.
-      ENDIF.
-      lr_rows = read_child_rows( is_child  = ls_rows_child
-                                 it_values = lt_values ).
+      read_chart_rows( EXPORTING association = association
+                       IMPORTING es_entity   = ls_chart_entity
+                                 er_rows     = lr_rows ).
       IF lr_rows IS NOT BOUND.
         RETURN.
       ENDIF.
@@ -4072,12 +4281,54 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         )->a( n = `width`
               v = COND #( WHEN in_header = abap_true THEN `14rem` ELSE `100%` ) ).
     DATA(lv_chart_title) = COND string( WHEN label IS NOT INITIAL THEN label ELSE ls_chart-title ).
-    IF lv_chart_title IS NOT INITIAL.
+    "the chart's actions beside its title (since 2026-12) - of its own
+    "record the actions of the page, of an association its own event
+    IF ls_chart-actions IS NOT INITIAL AND ms_caps-is_rap_bo = abap_true AND mv_editable = abap_false.
+      DATA(lo_chart_bar) = lo_chart->ele( `OverflowToolbar`
+          )->a( n = `style`
+                v = `Clear` ).
+      lo_chart_bar->tag( `Title`
+          )->a( n = `text`
+                t = lv_chart_title
+          )->a( n = `level`
+                v = `H5` ).
+      lo_chart_bar->tag( `ToolbarSpacer` ).
+      IF association IS INITIAL.
+        render_action_buttons( io_container = lo_chart_bar
+                               it_actions   = ls_chart-actions
+                               client       = client
+                               event        = cs_event-action ).
+      ELSE.
+        render_action_buttons( io_container = lo_chart_bar
+                               it_actions   = ls_chart-actions
+                               client       = client
+                               event        = cs_event-chart_action
+                               args_before  = VALUE #( ( to_upper( association ) ) ( ls_chart-qualifier ) ) ).
+      ENDIF.
+    ELSEIF lv_chart_title IS NOT INITIAL.
       lo_chart->tag( `Title`
           )->a( n = `text`
                 t = lv_chart_title
           )->a( n = `level`
                 v = `H5` ).
+    ENDIF.
+    IF ls_chart-description IS NOT INITIAL.
+      lo_chart->tag( `Text`
+          )->a( n = `text`
+                t = ls_chart-description
+          )->a( n = `class`
+                v = `sapUiTinyMarginBottom` ).
+    ENDIF.
+
+    "SAPUI5: the micro chart of Fiori elements (since 2026-12)
+    IF is_sapui5( client ) = abap_true
+      AND render_micro_chart( io_parent = lo_chart
+                              is_chart  = ls_chart
+                              is_entity = ls_chart_entity
+                              record    = COND #( WHEN lr_rows IS NOT BOUND THEN ms_data )
+                              rows      = lr_rows
+                              size      = COND #( WHEN in_header = abap_true THEN `M` ELSE `L` ) ) = abap_true.
+      RETURN.
     ENDIF.
 
     "the record's measures, each against its target
@@ -5259,6 +5510,11 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
     DATA(lo_item) = lo_table->ele( `items`
         )->ele( `ColumnListItem` ).
+    "a hierarchy: the rows under a collapsed node hidden (since 2026-12)
+    IF ls_child-hierarchy-node_field IS NOT INITIAL.
+      lo_item->a( n = `visible`
+                  v = |\{= !$\{{ cs_row_flag-hidden }\} \}| ).
+    ENDIF.
     "the child row's criticality (since 2026-10, third round)
     IF ls_child-entity-row_criticality IS NOT INITIAL
       AND line_exists( ls_child-entity-fields[ name = ls_child-entity-row_criticality ] ).
@@ -5294,6 +5550,21 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
         lo_child_cell->tag( `Label`
             )->a( n = `width`
                   v = |\{{ cs_row_flag-indent }\}| ).
+        "expand or collapse the node - a leaf keeps the place empty
+        lo_child_cell->tag( `Button`
+            )->a( n = `icon`
+                  v = |\{= $\{{ cs_row_flag-expand }\} === 'collapsed' ? 'sap-icon://navigation-right-arrow' : | &&
+                      |($\{{ cs_row_flag-expand }\} === 'expanded' ? 'sap-icon://navigation-down-arrow' : '') \}|
+            )->a( n = `type`
+                  v = `Transparent`
+            )->a( n = `tooltip`
+                  t = get_text( cs_text-toggle )
+            )->a( n = `enabled`
+                  v = |\{= $\{{ cs_row_flag-expand }\} !== '' \}|
+            )->a( n = `press`
+                  v = client->_event( val   = cs_event-child_tree_toggle
+                                      t_arg = VALUE #( ( ls_child-component )
+                                                       ( `${` && ls_child-hierarchy-node_field && `}` ) ) ) ).
       ENDIF.
       IF lv_child_edit = abap_true.
         render_child_cell( io_cells  = lo_child_cell
@@ -5311,6 +5582,37 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       ELSEIF ls_field-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
         render_data_point_cell( io_cells = lo_child_cell
                                 is_field = ls_field ).
+      "#AS_CONNECTED_FIELDS -> the group's template, bound to the row
+      "(since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_CONNECTED_FIELDS` AND ls_field-line_item_value_qualifier IS NOT INITIAL.
+        lo_child_cell->tag( `Text`
+            )->a( n = `text`
+                  v = get_connected_binding( it_fields = ls_child-entity-fields
+                                             qualifier = ls_field-line_item_value_qualifier ) ).
+      "#AS_FIELDGROUP -> the fields of the group, one under the other
+      "(since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_FIELDGROUP` AND ls_field-line_item_value_qualifier IS NOT INITIAL.
+        DATA(lo_child_group) = lo_child_cell->ele( `VBox` ).
+        LOOP AT /z2ui5/cl_rap_util=>get_field_group_fields( it_fields  = ls_child-entity-fields
+                                                           qualifier = ls_field-line_item_value_qualifier )
+             INTO DATA(ls_child_group_field).
+          lo_child_group->tag( `Text`
+              )->a( n = `text`
+                    v = COND string( WHEN ls_child_group_field-text_element IS NOT INITIAL
+                                       AND line_exists( ls_child-entity-fields[ name = ls_child_group_field-text_element ] )
+                                     THEN |\{{ ls_child_group_field-text_element }\} (\{{ ls_child_group_field-name }\})|
+                                     ELSE |\{{ ls_child_group_field-name }\}| ) ).
+        ENDLOOP.
+      "#WITH_URL -> a link to the URL in another field (since 2026-12)
+      ELSEIF ls_field-line_item_type = `WITH_URL` AND ls_field-line_item_url IS NOT INITIAL
+        AND line_exists( ls_child-entity-fields[ name = ls_field-line_item_url ] ).
+        lo_child_cell->tag( `Link`
+            )->a( n = `text`
+                  v = |\{{ ls_field-name }\}|
+            )->a( n = `href`
+                  v = |\{{ ls_field-line_item_url }\}|
+            )->a( n = `target`
+                  v = `_blank` ).
       "#AS_CONTACT, or a foreign key whose target has a quick view -> a
       "link that opens it (since 2026-12)
       ELSEIF ls_child-entity-keys IS NOT INITIAL
@@ -5348,7 +5650,8 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       ELSEIF ls_field-line_item_type = `AS_CHART`.
         render_chart_cell( io_cells  = lo_child_cell
                            is_field  = ls_field
-                           is_entity = ls_child-entity ).
+                           is_entity = ls_child-entity
+                           client    = client ).
       ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL OR ls_field-line_item_crit_field IS NOT INITIAL.
         DATA(lv_child_crit) = COND string( WHEN ls_field-line_item_crit_field IS NOT INITIAL
                                            THEN ls_field-line_item_crit_field
@@ -5547,6 +5850,14 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
 
   METHOD get_determine_actions.
+    "determine action X executed on field F / entity _C / $self
+    LOOP AT get_side_effects( ) INTO DATA(ls_effect) WHERE determine_action IS NOT INITIAL.
+      DATA(lv_trigger) = COND string( WHEN ls_effect-trigger_kind = `SELF` THEN `*`
+                                      ELSE ls_effect-trigger ).
+      IF NOT line_exists( result[ name = lv_trigger value = ls_effect-determine_action ] ).
+        APPEND VALUE #( name = lv_trigger value = ls_effect-determine_action ) TO result.
+      ENDIF.
+    ENDLOOP.
     IF mo_ext IS BOUND.
       mo_ext->get_determine_actions( EXPORTING floorplan   = mv_floorplan
                                                entity_name = mv_entity_name
@@ -5618,6 +5929,16 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       result = abap_true.
     ENDIF.
 
+  ENDMETHOD.
+
+
+  METHOD get_side_effects.
+    IF mv_side_effects_read = abap_false.
+      mv_side_effects_read = abap_true.
+      mt_side_effects = /z2ui5/cl_rap_util=>read_side_effects( bdef        = get_bdef( )
+                                                              entity_name = mv_entity_name ).
+    ENDIF.
+    result = mt_side_effects.
   ENDMETHOD.
 
 
@@ -6119,6 +6440,34 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD on_child_tree_toggle.
+
+    FIELD-SYMBOLS <ls_all_rows> TYPE any.
+    FIELD-SYMBOLS <lt_tree_rows> TYPE any.
+
+    "arg 1 the section's component, arg 2 the node
+    READ TABLE mt_child INTO DATA(ls_child) WITH KEY component = client->get_event_arg( ).
+    IF sy-subrc <> 0 OR ls_child-hierarchy-node_field IS INITIAL OR mr_child_rows IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    DATA(lv_node) = client->get_event_arg( 2 ).
+    IF line_exists( mt_child_collapsed[ name = ls_child-component value = lv_node ] ).
+      DELETE mt_child_collapsed WHERE name = ls_child-component AND value = lv_node.
+    ELSE.
+      APPEND VALUE #( name  = ls_child-component
+                      value = lv_node ) TO mt_child_collapsed.
+    ENDIF.
+    "the rows as they are - only their flags change
+    ASSIGN mr_child_rows->* TO <ls_all_rows>.
+    ASSIGN COMPONENT ls_child-component OF STRUCTURE <ls_all_rows> TO <lt_tree_rows>.
+    IF sy-subrc = 0.
+      order_child_tree( is_child = ls_child
+                        rows     = REF #( <lt_tree_rows> ) ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD order_child_tree.
 
     FIELD-SYMBOLS <lt_tree_rows> TYPE STANDARD TABLE.
@@ -6151,10 +6500,19 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
                       index  = sy-tabix ) TO lt_tree_nodes.
     ENDLOOP.
 
+    "every node expanded but the ones collapsed (since 2026-12)
+    DATA(lt_tree_expanded) = VALUE string_table( ).
+    LOOP AT lt_tree_nodes INTO DATA(ls_tree_entry).
+      IF NOT line_exists( mt_child_collapsed[ name  = is_child-component
+                                              value = ls_tree_entry-key ] ).
+        APPEND ls_tree_entry-key TO lt_tree_expanded.
+      ENDIF.
+    ENDLOOP.
+
     CREATE DATA lr_tree_sorted LIKE <lt_tree_rows>.
     ASSIGN lr_tree_sorted->* TO <lt_tree_sorted>.
     LOOP AT /z2ui5/cl_rap_util=>build_tree( it_nodes   = lt_tree_nodes
-                                           expand_all = abap_true ) INTO DATA(ls_tree_node).
+                                           expanded   = lt_tree_expanded ) INTO DATA(ls_tree_node).
       READ TABLE <lt_tree_rows> INDEX ls_tree_node-index ASSIGNING FIELD-SYMBOL(<ls_tree_source>).
       IF sy-subrc <> 0.
         CONTINUE.
@@ -6164,6 +6522,18 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
       ASSIGN COMPONENT cs_row_flag-indent OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
       IF <lv_tree_value> IS ASSIGNED.
         <lv_tree_value> = /z2ui5/cl_rap_util=>get_tree_indent( ls_tree_node-level ).
+      ENDIF.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT cs_row_flag-expand OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        <lv_tree_value> = COND string( WHEN ls_tree_node-has_children = abap_false THEN ``
+                                       WHEN ls_tree_node-expanded = abap_true THEN `expanded`
+                                       ELSE `collapsed` ).
+      ENDIF.
+      UNASSIGN <lv_tree_value>.
+      ASSIGN COMPONENT cs_row_flag-hidden OF STRUCTURE <ls_tree_target> TO <lv_tree_value>.
+      IF <lv_tree_value> IS ASSIGNED.
+        <lv_tree_value> = xsdbool( ls_tree_node-visible = abap_false ).
       ENDIF.
     ENDLOOP.
     "every row placed once - a cycle or a lost row keeps the order read
@@ -6194,6 +6564,10 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
     ENDLOOP.
     APPEND VALUE #( name = cs_row_flag-indent
                     type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ) ) TO lt_comp.
+    APPEND VALUE #( name = cs_row_flag-expand
+                    type = CAST cl_abap_datadescr( cl_abap_typedescr=>describe_by_name( `STRING` ) ) ) TO lt_comp.
+    APPEND VALUE #( name = cs_row_flag-hidden
+                    type = lo_flag ) TO lt_comp.
     result = add_table_columns( data       = rows
                                 it_columns = lt_comp ).
     ASSIGN result->* TO <lt_out>.

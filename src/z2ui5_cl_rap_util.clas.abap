@@ -292,6 +292,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "page, like entry_criticality) - #WITH_URL a link
         entry_type                TYPE string,
         entry_url                 TYPE string,
+        "added 2026-12: @Semantics.timeZone - the field holds a time zone;
+        "@Semantics.timeZoneReference - the field of the time zone a time
+        "stamp is shown in (upper case)
+        is_time_zone              TYPE abap_bool,
+        time_zone_ref             TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -2904,6 +2909,10 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
           cs_field-is_semantic_text = is_true( lv_val ).
         WHEN `SEMANTICS.LANGUAGE`.
           cs_field-is_language = is_true( lv_val ).
+        WHEN `SEMANTICS.TIMEZONE`.
+          cs_field-is_time_zone = is_true( lv_val ).
+        WHEN `SEMANTICS.TIMEZONEREFERENCE`.
+          cs_field-time_zone_ref = to_upper( strip_quotes( lv_val ) ).
         WHEN `CONSUMPTION.HIDDEN`.
           IF is_true( lv_val ).
             cs_field-is_consumption_hidden = abap_true.

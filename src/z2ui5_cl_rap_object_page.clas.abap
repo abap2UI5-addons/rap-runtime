@@ -2983,6 +2983,25 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    "a time stamp in the time zone of its @Semantics.timeZoneReference, a
+    "time zone by its IANA code (since 2026-12)
+    IF is_field-time_zone_ref IS NOT INITIAL AND ms_data IS BOUND.
+      ASSIGN COMPONENT is_field-time_zone_ref OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_zone>).
+      IF sy-subrc = 0.
+        result = format_in_time_zone( val       = val
+                                      time_zone = <lv_zone> ).
+        IF result IS NOT INITIAL.
+          RETURN.
+        ENDIF.
+      ENDIF.
+    ENDIF.
+    IF is_field-is_time_zone = abap_true AND val IS NOT INITIAL.
+      result = get_iana_time_zone( |{ val }| ).
+      IF result IS NOT INITIAL.
+        RETURN.
+      ENDIF.
+    ENDIF.
+
     TRY.
         CASE is_field-type_kind.
           WHEN `DATS`.

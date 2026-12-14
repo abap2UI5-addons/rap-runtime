@@ -37,6 +37,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS strip_quotes              FOR TESTING RAISING cx_static_check.
     METHODS field_group_with_url      FOR TESTING RAISING cx_static_check.
     METHODS safe_url                  FOR TESTING RAISING cx_static_check.
+    METHODS time_zone_semantics       FOR TESTING RAISING cx_static_check.
     METHODS json_escape               FOR TESTING RAISING cx_static_check.
     METHODS admin_fields              FOR TESTING RAISING cx_static_check.
     METHODS consumption_filter        FOR TESTING RAISING cx_static_check.
@@ -359,6 +360,18 @@ CLASS ltcl_annotations IMPLEMENTATION.
     DATA(ls_field) = field( `AGENCYNAME` ).
     cl_abap_unit_assert=>assert_equals( exp = `WITH_URL` act = ls_field-field_groups[ 1 ]-type ).
     cl_abap_unit_assert=>assert_equals( exp = `ADTLINK`  act = ls_field-field_groups[ 1 ]-url ).
+
+  ENDMETHOD.
+
+
+  METHOD time_zone_semantics.
+
+    apply( it_elements = VALUE #(
+      ( element = `STATUS`     key = `SEMANTICS.TIMEZONE`          value = `true` )
+      ( element = `TOTALPRICE` key = `SEMANTICS.TIMEZONEREFERENCE` value = `'Status'` ) ) ).
+
+    cl_abap_unit_assert=>assert_true( field( `STATUS` )-is_time_zone ).
+    cl_abap_unit_assert=>assert_equals( exp = `STATUS` act = field( `TOTALPRICE` )-time_zone_ref ).
 
   ENDMETHOD.
 

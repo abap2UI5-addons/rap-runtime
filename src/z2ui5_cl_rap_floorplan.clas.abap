@@ -1021,6 +1021,24 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
     "! default function GetDefaultsFor plus its name; } }), is_draft its
     "! draft. get_default_function_name names them: Create, the association
     "! without its underscore. Nothing changes without one (since 2026-12)
+    "! the IANA code of the time zone sap_time_zone (I_TimeZoneIANACodeMap),
+    "! empty where it is not known or the view is not there (since 2026-12)
+    METHODS get_iana_time_zone
+      IMPORTING
+        sap_time_zone TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! a time stamp (TIMESTAMP or TIMESTAMPL) in the time zone
+    "! time_zone, with the zone's name - empty when it is no time stamp or
+    "! the zone is not known (since 2026-12)
+    METHODS format_in_time_zone
+      IMPORTING
+        val           TYPE any
+        time_zone     TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
+
     METHODS apply_create_defaults
       IMPORTING
         entity_name TYPE string
@@ -4099,6 +4117,59 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         ENDTRY.
       ENDIF.
     ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_iana_time_zone.
+
+    DATA lv_iana TYPE string.
+
+    IF sap_time_zone IS INITIAL.
+      RETURN.
+    ENDIF.
+    "named in the dynamic WHERE only
+    DATA(lv_sap_zone) = CONV string( sap_time_zone ) ##NEEDED.
+    DATA(lv_zone_field) = `TIMEZONEIANACODE`.
+    DATA(lv_zone_view) = `I_TIMEZONEIANACODEMAP`.
+    DATA(lv_zone_where) = `TIMEZONEID = @LV_SAP_ZONE`.
+    TRY.
+        SELECT SINGLE (lv_zone_field) FROM (lv_zone_view)
+          WHERE (lv_zone_where)
+          INTO @lv_iana.
+        IF sy-subrc = 0.
+          result = condense( lv_iana ).
+        ENDIF.
+      CATCH cx_root.
+        CLEAR result.
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD format_in_time_zone.
+
+    DATA lv_stamp TYPE timestampl.
+    DATA lv_zone TYPE timezone.
+
+    IF time_zone IS INITIAL OR val IS INITIAL.
+      RETURN.
+    ENDIF.
+    lv_zone = time_zone.
+    TRY.
+        "a packed time stamp only - UTCLONG converts from 7.54 on
+        IF cl_abap_typedescr=>describe_by_data( val )->type_kind <> cl_abap_typedescr=>typekind_packed.
+          RETURN.
+        ENDIF.
+        lv_stamp = val.
+        DATA(lv_zone_name) = get_iana_time_zone( lv_zone ).
+        IF lv_zone_name IS INITIAL.
+          lv_zone_name = condense( CONV string( lv_zone ) ).
+        ENDIF.
+        result = |{ lv_stamp TIMESTAMP = USER TIMEZONE = lv_zone } ({ lv_zone_name })|.
+      CATCH cx_root.
+        CLEAR result.
+    ENDTRY.
 
   ENDMETHOD.
 

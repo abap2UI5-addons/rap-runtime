@@ -841,6 +841,19 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         is_section TYPE ty_s_section
         client     TYPE REF TO z2ui5_if_client.
 
+    "! a #CHART_REFERENCE - sap.m, no micro chart: without association the
+    "! record's measures, each a progress against its data point's target or
+    "! maximum; with one a bar per row of its target - the first dimension
+    "! and the first measure (added 2026-12)
+    METHODS render_chart_reference
+      IMPORTING
+        io_parent   TYPE REF TO z2ui5_cl_ui5_view_builder
+        qualifier   TYPE string
+        association TYPE string OPTIONAL
+        label       TYPE string OPTIONAL
+        in_header   TYPE abap_bool OPTIONAL
+        client      TYPE REF TO z2ui5_if_client.
+
     "! one facet of the header: a data point, a field group or a collection
     "! of them (added 2026-12)
     METHODS render_header_facet
@@ -2953,6 +2966,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           ls_section-title = ls_point-label.
         ENDIF.
         CLEAR ls_section-association.
+      "a chart of the record or of an association's rows (since 2026-12)
+      ELSEIF ls_facet-type CS `CHART`.
+        ls_section-type = `CHART`.
       "a table by a (selection) presentation variant of the child (since
       "2026-12)
       ELSEIF ls_facet-type CS `PRESENTATIONVARIANT`.
@@ -3625,6 +3641,15 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
 
+    "a chart of the record or of an association's rows (since 2026-12)
+    ELSEIF is_facet-type CS `CHART`.
+      render_chart_reference( io_parent    = io_container
+                              qualifier   = is_facet-target_qualifier
+                              association = is_facet-target_element
+                              label       = is_facet-label
+                              in_header   = abap_true
+                              client      = client ).
+
     "a collection: one block of its facets (since 2026-12)
     ELSEIF is_facet-type CS `COLLECTION`.
       DATA(lo_collection) = io_container->ele( `VBox`
@@ -3657,6 +3682,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
     DATA(lo_point) = io_parent->ele( `VBox`
         )->a( n = `class`
               v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+    "an indicator in the header needs a width of its own
+    IF in_header = abap_true AND is_visual_data_point( is_field ) = abap_true.
+      lo_point->a( n = `width`
+                   v = `12rem` ).
+    ENDIF.
     lo_point->tag( `Label`
         )->a( n = `text`
               t = COND #( WHEN label IS NOT INITIAL THEN label
@@ -3756,6 +3786,189 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       render_section_content( io_parent  = lo_block
                               is_section = ls_member
                               client     = client ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_chart_reference.
+
+    FIELD-SYMBOLS <lt_chart_rows> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <lv_chart_value> TYPE any.
+    FIELD-SYMBOLS <lv_chart_crit> TYPE any.
+    FIELD-SYMBOLS <lv_chart_dim> TYPE any.
+
+    DATA lr_rows TYPE REF TO data.
+    DATA ls_chart_entity TYPE z2ui5_cl_rap_util=>ty_s_entity_info.
+    DATA ls_chart TYPE z2ui5_cl_rap_util=>ty_s_chart.
+    DATA lv_max TYPE decfloat34.
+    DATA lv_value TYPE decfloat34.
+
+    IF ms_data IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    IF association IS INITIAL.
+      ls_chart_entity = ms_entity.
+    ELSE.
+      DATA(lv_target) = to_upper( get_association_target( association ) ).
+      IF lv_target IS INITIAL.
+        RETURN.
+      ENDIF.
+      DATA(ls_rows_child) = VALUE ty_s_child( association = to_upper( association )
+                                              entity      = get_child_entity( lv_target )
+                                              read_only   = abap_true ).
+      ls_chart_entity = ls_rows_child-entity.
+      get_child_filter( EXPORTING is_child  = ls_rows_child
+                        IMPORTING et_values = DATA(lt_values) ).
+      IF lt_values IS INITIAL.
+        RETURN.
+      ENDIF.
+      lr_rows = read_child_rows( is_child  = ls_rows_child
+                                 it_values = lt_values ).
+      IF lr_rows IS NOT BOUND.
+        RETURN.
+      ENDIF.
+    ENDIF.
+
+    IF qualifier IS INITIAL AND ls_chart_entity-charts IS NOT INITIAL.
+      ls_chart = ls_chart_entity-charts[ 1 ].
+    ELSE.
+      READ TABLE ls_chart_entity-charts INTO ls_chart WITH KEY qualifier = qualifier.
+    ENDIF.
+    IF ls_chart-measures IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_chart) = io_parent->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiMediumMarginEnd sapUiSmallMarginBottom`
+        )->a( n = `width`
+              v = COND #( WHEN in_header = abap_true THEN `14rem` ELSE `100%` ) ).
+    DATA(lv_chart_title) = COND string( WHEN label IS NOT INITIAL THEN label ELSE ls_chart-title ).
+    IF lv_chart_title IS NOT INITIAL.
+      lo_chart->tag( `Title`
+          )->a( n = `text`
+                t = lv_chart_title
+          )->a( n = `level`
+                v = `H5` ).
+    ENDIF.
+
+    "the record's measures, each against its target
+    IF lr_rows IS NOT BOUND.
+      LOOP AT ls_chart-measures INTO DATA(lv_measure).
+        READ TABLE ls_chart_entity-fields INTO DATA(ls_measure) WITH KEY name = lv_measure.
+        IF sy-subrc <> 0.
+          CONTINUE.
+        ENDIF.
+        UNASSIGN <lv_chart_value>.
+        ASSIGN COMPONENT lv_measure OF STRUCTURE ms_data->* TO <lv_chart_value>.
+        IF <lv_chart_value> IS NOT ASSIGNED.
+          CONTINUE.
+        ENDIF.
+        IF lines( ls_chart-measures ) > 1.
+          lo_chart->tag( `Label`
+              )->a( n = `text`
+                    t = ls_measure-label ).
+        ENDIF.
+        IF ls_measure-datapoint_target_value IS INITIAL AND ls_measure-datapoint_target_field IS INITIAL
+          AND ls_measure-datapoint_max_value IS INITIAL.
+          lo_chart->tag( `ObjectNumber`
+              )->a( n = `number`
+                    t = format_value( is_field = ls_measure
+                                      val      = <lv_chart_value> ) ).
+          CONTINUE.
+        ENDIF.
+        ls_measure-datapoint_visualization = `PROGRESS`.
+        render_data_point_value( io_parent = lo_chart
+                                 is_field  = ls_measure
+                                 value     = <lv_chart_value>
+                                 row       = ms_data->*
+                                 state     = COND #( WHEN ls_measure-datapoint_crit_field IS NOT INITIAL
+                                                     THEN get_criticality_state( get_crit_value( ls_measure-datapoint_crit_field ) ) ) ).
+      ENDLOOP.
+      RETURN.
+    ENDIF.
+
+    "a bar per row: its first dimension and its first measure, the
+    "largest the whole
+    DATA(lv_first_measure) = ls_chart-measures[ 1 ].
+    READ TABLE ls_chart_entity-fields INTO DATA(ls_row_measure) WITH KEY name = lv_first_measure.
+    DATA(lv_dimension) = COND string( WHEN ls_chart-dimensions IS NOT INITIAL THEN ls_chart-dimensions[ 1 ] ).
+    READ TABLE ls_chart_entity-fields INTO DATA(ls_dimension) WITH KEY name = lv_dimension.
+    ASSIGN lr_rows->* TO <lt_chart_rows>.
+    LOOP AT <lt_chart_rows> ASSIGNING FIELD-SYMBOL(<ls_chart_row>) TO 12.
+      UNASSIGN <lv_chart_value>.
+      ASSIGN COMPONENT lv_first_measure OF STRUCTURE <ls_chart_row> TO <lv_chart_value>.
+      IF <lv_chart_value> IS ASSIGNED.
+        TRY.
+            lv_value = <lv_chart_value>.
+          CATCH cx_sy_conversion_error.
+            CLEAR lv_value.
+        ENDTRY.
+        IF abs( lv_value ) > lv_max.
+          lv_max = abs( lv_value ).
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+
+    DATA(lv_bar) = 0.
+    LOOP AT <lt_chart_rows> ASSIGNING <ls_chart_row> TO 12.
+      lv_bar = lv_bar + 1.
+      UNASSIGN <lv_chart_value>.
+      ASSIGN COMPONENT lv_first_measure OF STRUCTURE <ls_chart_row> TO <lv_chart_value>.
+      IF <lv_chart_value> IS NOT ASSIGNED.
+        CONTINUE.
+      ENDIF.
+      TRY.
+          lv_value = <lv_chart_value>.
+        CATCH cx_sy_conversion_error.
+          CLEAR lv_value.
+      ENDTRY.
+      DATA(lv_dim_text) = |{ lv_bar }|.
+      UNASSIGN <lv_chart_dim>.
+      IF lv_dimension IS NOT INITIAL.
+        ASSIGN COMPONENT lv_dimension OF STRUCTURE <ls_chart_row> TO <lv_chart_dim>.
+        IF <lv_chart_dim> IS ASSIGNED.
+          lv_dim_text = format_value( is_field = ls_dimension
+                                      val      = <lv_chart_dim> ).
+        ENDIF.
+      ENDIF.
+      "the row's criticality: the measure's data point, else the
+      "@UI.valueCriticality of the dimension's value
+      DATA(lv_level) = ``.
+      IF ls_row_measure-datapoint_crit_field IS NOT INITIAL.
+        UNASSIGN <lv_chart_crit>.
+        ASSIGN COMPONENT ls_row_measure-datapoint_crit_field OF STRUCTURE <ls_chart_row> TO <lv_chart_crit>.
+        IF <lv_chart_crit> IS ASSIGNED.
+          lv_level = condense( |{ <lv_chart_crit> }| ).
+        ENDIF.
+      ELSEIF ls_dimension-value_criticality IS NOT INITIAL AND <lv_chart_dim> IS ASSIGNED.
+        lv_level = z2ui5_cl_rap_util=>get_value_criticality( it_values = ls_dimension-value_criticality
+                                                             value     = condense( |{ <lv_chart_dim> }| ) ).
+      ENDIF.
+      DATA(lv_percent) = COND decfloat34( WHEN lv_max > 0 THEN abs( lv_value ) * 100 / lv_max ).
+      lo_chart->ele( `HBox`
+          )->a( n = `alignItems`
+                v = `Center`
+          )->tag( `Label`
+              )->a( n = `text`
+                    t = lv_dim_text
+              )->a( n = `width`
+                    v = `6rem`
+              )->a( n = `class`
+                    v = `sapUiTinyMarginEnd`
+          )->tag( `ProgressIndicator`
+              )->a( n = `percentValue`
+                    v = |{ round( val = lv_percent dec = 0 ) }|
+              )->a( n = `displayValue`
+                    t = format_value( is_field = ls_row_measure
+                                      val      = <lv_chart_value> )
+              )->a( n = `showValue`
+                    v = `true`
+              )->a( n = `state`
+                    v = COND string( WHEN lv_level CO `0123456789` AND lv_level IS NOT INITIAL
+                                     THEN z2ui5_cl_rap_util=>criticality_binding( lv_level )
+                                     ELSE `None` ) ).
     ENDLOOP.
 
   ENDMETHOD.
@@ -4147,6 +4360,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                             client     = client ).
 
     CASE is_section-type.
+      WHEN `CHART`.
+        render_chart_reference( io_parent    = io_parent
+                                qualifier   = is_section-field_group
+                                association = is_section-association
+                                client      = client ).
       WHEN `DATAPOINT`.
         READ TABLE ms_entity-fields INTO DATA(ls_point)
           WITH KEY datapoint_qualifier = is_section-field_group is_hidden = abap_false.
@@ -4714,6 +4932,11 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       ELSEIF ls_field-line_item_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.
         render_data_point_cell( io_cells = lo_child_cell
                                 is_field = ls_field ).
+      "#AS_CHART -> its measure against the target (since 2026-12)
+      ELSEIF ls_field-line_item_type = `AS_CHART`.
+        render_chart_cell( io_cells  = lo_child_cell
+                           is_field  = ls_field
+                           is_entity = ls_child-entity ).
       ELSEIF ls_field-datapoint_crit_field IS NOT INITIAL OR ls_field-line_item_crit_field IS NOT INITIAL.
         DATA(lv_child_crit) = COND string( WHEN ls_field-line_item_crit_field IS NOT INITIAL
                                            THEN ls_field-line_item_crit_field

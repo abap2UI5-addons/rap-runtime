@@ -2969,6 +2969,12 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
       render_data_point_cell( io_cells = lo_cell
                               is_field = is_col ).
 
+    "#AS_CHART -> its measure against the target (since 2026-12)
+    ELSEIF is_col-line_item_type = `AS_CHART`.
+      render_chart_cell( io_cells  = lo_cell
+                         is_field  = is_col
+                         is_entity = ms_entity ).
+
     "#WITH_URL -> a link to the URL in another field
     ELSEIF is_col-line_item_type = `WITH_URL` AND is_col-line_item_url IS NOT INITIAL
       AND line_exists( ms_entity-fields[ name = is_col-line_item_url ] ).

@@ -226,12 +226,14 @@ CLASS ltcl_annotations IMPLEMENTATION.
       ( element = `AGENCYID` key = `UI.DATAPOINT.VISUALIZATION`      value = `#RATING` )
       ( element = `AGENCYID` key = `UI.DATAPOINT.TARGETVALUE`        value = `4` )
       ( element = `AGENCYID` key = `UI.DATAPOINT.TITLE`              value = `'Rating'` )
+      ( element = `AGENCYID` key = `UI.DATAPOINT.MAXIMUMVALUE`       value = `5560.00` )
       ( element = `AGENCYNAME` key = `UI.DATAPOINT.TARGETVALUEELEMENT` value = `'AgencyId'` ) ) ).
 
     DATA(ls_field) = ms_entity-fields[ name = `AGENCYID` ].
     cl_abap_unit_assert=>assert_equals( exp = `RATING` act = ls_field-datapoint_visualization ).
     cl_abap_unit_assert=>assert_equals( exp = `4`      act = ls_field-datapoint_target_value ).
     cl_abap_unit_assert=>assert_equals( exp = `Rating` act = ls_field-datapoint_title ).
+    cl_abap_unit_assert=>assert_equals( exp = `5560.00` act = ls_field-datapoint_max_value ).
     cl_abap_unit_assert=>assert_equals( exp = `AGENCYID`
                                         act = ms_entity-fields[ name = `AGENCYNAME` ]-datapoint_target_field ).
 

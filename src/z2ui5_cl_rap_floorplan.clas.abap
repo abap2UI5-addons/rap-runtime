@@ -1033,6 +1033,15 @@ CLASS z2ui5_cl_rap_floorplan DEFINITION
         io_cells TYPE REF TO z2ui5_cl_ui5_view_builder
         is_field TYPE z2ui5_cl_rap_util=>ty_s_field_info.
 
+    "! a table cell of an #AS_CHART column: the first measure of the
+    "! chart its valueQualifier names, as a progress against the target or
+    "! maximum of its data point - sap.m, no micro chart (added 2026-12)
+    METHODS render_chart_cell
+      IMPORTING
+        io_cells  TYPE REF TO z2ui5_cl_ui5_view_builder
+        is_field  TYPE z2ui5_cl_rap_util=>ty_s_field_info
+        is_entity TYPE z2ui5_cl_rap_util=>ty_s_entity_info.
+
     "! a @UI.dataPoint with a visualization of one record: the value
     "! against its target - row is the record of a targetValueElement
     "! (added 2026-12)
@@ -4321,6 +4330,32 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD render_chart_cell.
+
+    DATA ls_measure TYPE z2ui5_cl_rap_util=>ty_s_field_info.
+    READ TABLE is_entity-charts INTO DATA(ls_chart) WITH KEY qualifier = is_field-line_item_value_qualifier.
+    IF sy-subrc = 0 AND ls_chart-measures IS NOT INITIAL.
+      READ TABLE is_entity-fields INTO ls_measure WITH KEY name = ls_chart-measures[ 1 ].
+      IF sy-subrc = 0 AND ( ls_measure-datapoint_target_value IS NOT INITIAL
+                            OR ls_measure-datapoint_target_field IS NOT INITIAL
+                            OR ls_measure-datapoint_max_value IS NOT INITIAL ).
+        ls_measure-datapoint_visualization = `PROGRESS`.
+        IF ls_measure-datapoint_target_value IS INITIAL AND ls_measure-datapoint_target_field IS INITIAL.
+          ls_measure-datapoint_target_value = ls_measure-datapoint_max_value.
+        ENDIF.
+        render_data_point_cell( io_cells = io_cells
+                                is_field = ls_measure ).
+        RETURN.
+      ENDIF.
+    ENDIF.
+    "a chart without a target to measure against: the value
+    io_cells->tag( `Text`
+        )->a( n = `text`
+              v = |\{{ COND #( WHEN ls_measure-name IS NOT INITIAL THEN ls_measure-name ELSE is_field-name ) }\}| ).
+
+  ENDMETHOD.
+
+
   METHOD render_data_point_value.
 
     FIELD-SYMBOLS <lv_target> TYPE any.
@@ -4331,6 +4366,8 @@ CLASS z2ui5_cl_rap_floorplan IMPLEMENTATION.
         lv_value = value.
         lv_max = COND #( WHEN is_field-datapoint_target_value IS NOT INITIAL
                          THEN is_field-datapoint_target_value
+                         WHEN is_field-datapoint_max_value IS NOT INITIAL
+                         THEN is_field-datapoint_max_value
                          WHEN is_field-datapoint_visualization = `RATING` THEN 5
                          ELSE 100 ).
         IF is_field-datapoint_target_field IS NOT INITIAL AND row IS SUPPLIED.

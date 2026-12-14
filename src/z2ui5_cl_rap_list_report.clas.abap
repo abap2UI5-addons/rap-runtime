@@ -133,6 +133,9 @@ CLASS z2ui5_cl_rap_list_report DEFINITION
         visible TYPE abap_bool,
         "added 2026-10, third round: the column's width (a CSS size)
         width   TYPE string,
+        "added 2026-12: adapt filters - the #FILTER facet (its target
+        "qualifier) the field is in, empty for the basic group
+        group   TYPE string,
       END OF ty_s_column.
 
     TYPES ty_t_column TYPE STANDARD TABLE OF ty_s_column WITH EMPTY KEY.
@@ -662,6 +665,15 @@ CLASS z2ui5_cl_rap_list_report DEFINITION
     METHODS render_adapt_popup
       IMPORTING
         client TYPE REF TO z2ui5_if_client.
+
+    "! the group of a field in adapt filters: the target qualifier of the
+    "! first @UI.facet with purpose #FILTER whose field group has the field
+    "! - empty for none (added 2026-12)
+    METHODS get_filter_group
+      IMPORTING
+        is_field      TYPE z2ui5_cl_rap_util=>ty_s_field_info
+      RETURNING
+        VALUE(result) TYPE string.
 
     "! the fields adapt filters offers: visible, no virtual element, no file
     METHODS get_adaptable_fields
@@ -3809,7 +3821,8 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
         LOOP AT get_adaptable_fields( ) INTO DATA(ls_adapt).
           APPEND VALUE #( name    = ls_adapt-name
                           label   = ls_adapt-label
-                          visible = xsdbool( line_exists( mt_filter[ name = ls_adapt-name ] ) ) ) TO mt_adapt.
+                          visible = xsdbool( line_exists( mt_filter[ name = ls_adapt-name ] ) )
+                          group   = get_filter_group( ls_adapt ) ) TO mt_adapt.
         ENDLOOP.
         render_adapt_popup( client ).
 
@@ -3964,17 +3977,51 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
             )->a( n = `contentWidth`
                   v = `25rem` ).
 
-    lo_dialog->ele( `content`
-        )->ele( `List`
+    "the groups of the #FILTER facets: a list each, the fields in none
+    "first (since 2026-12)
+    DATA lt_groups TYPE string_table.
+    IF line_exists( mt_adapt[ group = `` ] ).
+      APPEND `` TO lt_groups.
+    ENDIF.
+    LOOP AT ms_entity-facets INTO DATA(ls_facet) WHERE purpose CS `FILTER`.
+      IF line_exists( mt_adapt[ group = ls_facet-target_qualifier ] )
+        AND NOT line_exists( lt_groups[ table_line = ls_facet-target_qualifier ] ).
+        APPEND ls_facet-target_qualifier TO lt_groups.
+      ENDIF.
+    ENDLOOP.
+
+    DATA(lo_content) = lo_dialog->ele( `content` ).
+    IF lines( lt_groups ) <= 1.
+      lo_content->ele( `List`
+          )->a( n = `mode`
+                v = `MultiSelect`
+          )->a( n = `items`
+                v = client->_bind( mt_adapt )
+          )->tag( `StandardListItem`
+              )->a( n = `title`
+                    v = `{LABEL}`
+              )->a( n = `selected`
+                    v = `{VISIBLE}` ).
+    ELSE.
+      LOOP AT lt_groups INTO DATA(lv_group).
+        READ TABLE ms_entity-facets INTO ls_facet WITH KEY target_qualifier = lv_group.
+        DATA(lv_group_title) = COND string( WHEN lv_group IS INITIAL THEN get_text( cs_text-general )
+                                            WHEN ls_facet-label IS NOT INITIAL THEN ls_facet-label
+                                            ELSE lv_group ).
+        lo_content->ele( `List`
             )->a( n = `mode`
                   v = `MultiSelect`
+            )->a( n = `headerText`
+                  t = lv_group_title
             )->a( n = `items`
-                  v = client->_bind( mt_adapt )
+                  v = |\{path:'{ client->_bind_path( mt_adapt ) }', filters: [\{path: 'GROUP', operator: 'EQ', value1: '{ lv_group }'\}]\}|
             )->tag( `StandardListItem`
                 )->a( n = `title`
                       v = `{LABEL}`
                 )->a( n = `selected`
                       v = `{VISIBLE}` ).
+      ENDLOOP.
+    ENDIF.
 
     lo_dialog->ele( `beginButton`
         )->tag( `Button`
@@ -3992,6 +4039,20 @@ CLASS z2ui5_cl_rap_list_report IMPLEMENTATION.
                   v = client->_event( cs_event-popup_cancel ) ).
 
     client->popup_display( lo_popup->stringify( ) ).
+
+  ENDMETHOD.
+
+
+  METHOD get_filter_group.
+
+    LOOP AT ms_entity-facets INTO DATA(ls_facet) WHERE purpose CS `FILTER`.
+      IF ls_facet-target_qualifier IS NOT INITIAL
+        AND ( line_exists( is_field-field_groups[ qualifier = ls_facet-target_qualifier ] )
+              OR is_field-field_group = ls_facet-target_qualifier ).
+        result = ls_facet-target_qualifier.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 

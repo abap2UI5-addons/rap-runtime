@@ -76,6 +76,19 @@ CLASS z2ui5_cl_rap_util DEFINITION
     "! every @Consumption.valueHelpDefinition of a field (since 2026-12)
     TYPES ty_t_value_help TYPE STANDARD TABLE OF ty_s_value_help WITH DEFAULT KEY.
 
+    " one @UI.connectedFields entry of a field (since 2026-12): the group
+    " (qualifier) it belongs to, the group's label, the name the template
+    " calls the field by and the template - {name} for each field
+    TYPES:
+      BEGIN OF ty_s_connected_field,
+        qualifier   TYPE string,
+        group_label TYPE string,
+        name        TYPE string,
+        template    TYPE string,
+      END OF ty_s_connected_field.
+
+    TYPES ty_t_connected_field TYPE STANDARD TABLE OF ty_s_connected_field WITH DEFAULT KEY.
+
     " one @UI.lineItem entry of a field that is no action (added 2026-10,
     " third round) - the unqualified and the qualified ones; a qualified
     " @UI.lineItem is the table of a presentation variant that names it
@@ -126,6 +139,9 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "added 2026-12: the association a #AS_CONTACT entry's value names
         "(upper case)
         contact             TYPE string,
+        "added 2026-12: the @UI.connectedFields group an
+        "#AS_CONNECTED_FIELDS entry shows (valueQualifier)
+        value_qualifier     TYPE string,
       END OF ty_s_field_group.
 
     TYPES ty_t_field_group TYPE STANDARD TABLE OF ty_s_field_group WITH DEFAULT KEY.
@@ -347,6 +363,11 @@ CLASS z2ui5_cl_rap_util DEFINITION
         "page, like entry_type) and of the column (@UI.lineItem)
         entry_contact             TYPE string,
         line_item_contact         TYPE string,
+        "added 2026-12: @UI.connectedFields of the field, and the group an
+        "#AS_CONNECTED_FIELDS entry shows (set by the object page, like
+        "entry_type)
+        connected_fields          TYPE ty_t_connected_field,
+        entry_value_qualifier     TYPE string,
       END OF ty_s_field_info.
 
     TYPES ty_t_field_info TYPE STANDARD TABLE OF ty_s_field_info WITH DEFAULT KEY.
@@ -3244,6 +3265,24 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
       cs_field-field_group = cs_field-field_groups[ 1 ]-qualifier.
       cs_field-field_group_pos = cs_field-field_groups[ 1 ]-position.
     ENDIF.
+
+    "======= @UI.connectedFields (since 2026-12) =======
+    lt_entries = get_entries( it_annos = it_annos prefix = `UI.CONNECTEDFIELDS` ).
+    DATA lv_connected_idx TYPE i.
+    LOOP AT lt_entries INTO DATA(ls_connected_entry).
+      IF ls_connected_entry-idx = lv_connected_idx.
+        CONTINUE.
+      ENDIF.
+      lv_connected_idx = ls_connected_entry-idx.
+      DATA(ls_connected) = VALUE ty_s_connected_field(
+        qualifier   = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `QUALIFIER` ) )
+        group_label = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `GROUPLABEL` ) )
+        name        = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `NAME` ) )
+        template    = strip_quotes( get_entry_value( it_entries = lt_entries idx = lv_connected_idx prop = `TEMPLATE` ) ) ).
+      IF ls_connected-qualifier IS NOT INITIAL AND ls_connected-name IS NOT INITIAL.
+        APPEND ls_connected TO cs_field-connected_fields.
+      ENDIF.
+    ENDLOOP.
 
     "======= @UI.dataPoint (array form) =======
     lt_entries = get_entries( it_annos = it_annos prefix = `UI.DATAPOINT` ).
@@ -6604,6 +6643,11 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
     cs_entry-action = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
                                                                idx        = idx
                                                                prop       = `DATAACTION` ) ) ).
+    IF cs_entry-type = `AS_CONNECTED_FIELDS`.
+      cs_entry-value_qualifier = strip_quotes( get_entry_value( it_entries = it_entries
+                                                                idx        = idx
+                                                                prop       = `VALUEQUALIFIER` ) ).
+    ENDIF.
     IF cs_entry-type = `AS_CONTACT`.
       cs_entry-contact = to_upper( strip_quotes( get_entry_value( it_entries = it_entries
                                                                   idx        = idx

@@ -801,6 +801,23 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
       IMPORTING
         client TYPE REF TO z2ui5_if_client.
 
+    "! the fields of a @UI.connectedFields group (qualifier), in the order
+    "! its template names them (added 2026-12)
+    METHODS get_connected_fields
+      IMPORTING
+        qualifier     TYPE string
+      RETURNING
+        VALUE(result) TYPE z2ui5_cl_rap_util=>ty_t_field_info.
+
+    "! a @UI.connectedFields group as text: its template with each {name}
+    "! the value of its field - without one, the values joined by a slash
+    "! (added 2026-12)
+    METHODS get_connected_text
+      IMPORTING
+        qualifier     TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! whether @UI.facet.hidden hides a section - hidden: #(IsActiveEntity)
     "! shows it only while the record is edited (added 2026-12)
     METHODS is_section_hidden
@@ -839,6 +856,26 @@ CLASS z2ui5_cl_rap_object_page DEFINITION
         label     TYPE string OPTIONAL
         in_header TYPE abap_bool OPTIONAL
         client    TYPE REF TO z2ui5_if_client.
+
+    "! the record a to-one association of this record leads to, by the
+    "! association's ON condition - er_row unbound when there is none
+    "! (added 2026-12)
+    METHODS read_to_one
+      IMPORTING
+        association TYPE string
+      EXPORTING
+        es_entity   TYPE z2ui5_cl_rap_util=>ty_s_entity_info
+        er_row      TYPE REF TO data.
+
+    "! an #ADDRESS_REFERENCE: the address of the record a to-one
+    "! association leads to - its @Semantics.address.label, else street,
+    "! zip code and city, country (added 2026-12)
+    METHODS render_address
+      IMPORTING
+        io_parent   TYPE REF TO z2ui5_cl_ui5_view_builder
+        association TYPE string
+        label       TYPE string OPTIONAL
+        in_header   TYPE abap_bool OPTIONAL.
 
     "! a #FIELDGROUP_REFERENCE with a targetElement: the field group of the
     "! record a to-one association leads to, read-only (added 2026-12)
@@ -2938,7 +2975,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
 
     "facet-driven - the header facets are the header's business
     DATA lt_facets TYPE z2ui5_cl_rap_util=>ty_t_facet.
-    LOOP AT ms_entity-facets INTO DATA(ls_facet) WHERE purpose NS `HEADER`.
+    "- as are those of the filter bar and of a quick view (since 2026-12)
+    LOOP AT ms_entity-facets INTO DATA(ls_facet)
+      WHERE purpose NS `HEADER` AND purpose NS `FILTER` AND purpose NS `QUICK_VIEW`.
       APPEND ls_facet TO lt_facets.
     ENDLOOP.
     SORT lt_facets BY position.
@@ -2983,6 +3022,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       "a chart of the record or of an association's rows (since 2026-12)
       ELSEIF ls_facet-type CS `CHART`.
         ls_section-type = `CHART`.
+      "the address of a to-one association's target (since 2026-12)
+      ELSEIF ls_facet-type CS `ADDRESS`.
+        IF ls_section-association IS INITIAL.
+          CONTINUE.
+        ENDIF.
+        ls_section-type = `ADDRESS`.
       "a table by a (selection) presentation variant of the child (since
       "2026-12)
       ELSEIF ls_facet-type CS `PRESENTATIONVARIANT`.
@@ -3672,6 +3717,13 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
 
+    "the address of a to-one association's target (since 2026-12)
+    ELSEIF is_facet-type CS `ADDRESS` AND is_facet-target_element IS NOT INITIAL.
+      render_address( io_parent   = io_container
+                      association = is_facet-target_element
+                      label       = is_facet-label
+                      in_header   = abap_true ).
+
     "a chart of the record or of an association's rows (since 2026-12)
     ELSEIF is_facet-type CS `CHART`.
       render_chart_reference( io_parent    = io_container
@@ -3823,6 +3875,71 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         RETURN.
       ENDIF.
     ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_connected_fields.
+
+    DATA lt_names TYPE string_table.
+    DATA lv_template TYPE string.
+
+    "the names in the order of the template
+    LOOP AT ms_entity-fields INTO DATA(ls_field).
+      READ TABLE ls_field-connected_fields INTO DATA(ls_connected) WITH KEY qualifier = qualifier.
+      IF sy-subrc = 0 AND ls_connected-template IS NOT INITIAL.
+        lv_template = ls_connected-template.
+        EXIT.
+      ENDIF.
+    ENDLOOP.
+    DATA(lv_rest) = lv_template.
+    WHILE lv_rest CS `{`.
+      lv_rest = substring( val = lv_rest off = sy-fdpos + 1 ).
+      IF lv_rest NS `}`.
+        EXIT.
+      ENDIF.
+      APPEND substring( val = lv_rest len = sy-fdpos ) TO lt_names.
+      lv_rest = substring( val = lv_rest off = sy-fdpos + 1 ).
+    ENDWHILE.
+
+    LOOP AT lt_names INTO DATA(lv_name).
+      LOOP AT ms_entity-fields INTO ls_field.
+        IF line_exists( ls_field-connected_fields[ qualifier = qualifier name = lv_name ] ).
+          APPEND ls_field TO result.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+    "the others - and all without a template - in the order of the fields
+    LOOP AT ms_entity-fields INTO ls_field.
+      IF line_exists( ls_field-connected_fields[ qualifier = qualifier ] )
+        AND NOT line_exists( result[ name = ls_field-name ] ).
+        APPEND ls_field TO result.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD get_connected_text.
+
+    DATA lt_values TYPE string_table.
+
+    LOOP AT get_connected_fields( qualifier ) INTO DATA(ls_member).
+      READ TABLE ls_member-connected_fields INTO DATA(ls_connected) WITH KEY qualifier = qualifier.
+      IF ls_connected-template IS NOT INITIAL AND result IS INITIAL.
+        result = ls_connected-template.
+      ENDIF.
+      DATA(lv_value) = get_display_text( ls_member ).
+      APPEND lv_value TO lt_values.
+      IF result IS NOT INITIAL.
+        result = replace( val = result sub = |\{{ ls_connected-name }\}| with = lv_value occ = 0 ).
+      ENDIF.
+    ENDLOOP.
+    IF result IS INITIAL.
+      result = concat_lines_of( table = lt_values
+                                sep   = ` / ` ).
+    ENDIF.
 
   ENDMETHOD.
 
@@ -4087,21 +4204,22 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD render_association_form.
+  METHOD read_to_one.
 
     FIELD-SYMBOLS <lt_rows> TYPE STANDARD TABLE.
-    FIELD-SYMBOLS <lv_value> TYPE any.
 
-    DATA(lv_target) = to_upper( get_association_target( is_section-association ) ).
-    READ TABLE ms_entity-associations INTO DATA(ls_assoc) WITH KEY name = to_upper( is_section-association ).
+    CLEAR: es_entity, er_row.
+    DATA(lv_target) = to_upper( get_association_target( association ) ).
+    READ TABLE ms_entity-associations INTO DATA(ls_assoc) WITH KEY name = to_upper( association ).
     "only by its ON condition - the keys of this record say nothing about
     "the target of an association
     IF lv_target IS INITIAL OR ms_data IS NOT BOUND OR sy-subrc <> 0 OR ls_assoc-conditions IS INITIAL.
       RETURN.
     ENDIF.
-    DATA(ls_one) = VALUE ty_s_child( association = to_upper( is_section-association )
+    DATA(ls_one) = VALUE ty_s_child( association = to_upper( association )
                                      entity      = get_child_entity( lv_target )
                                      read_only   = abap_true ).
+    es_entity = ls_one-entity.
     get_child_filter( EXPORTING is_child  = ls_one
                       IMPORTING et_values = DATA(lt_values) ).
     IF lt_values IS INITIAL.
@@ -4113,10 +4231,96 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
       RETURN.
     ENDIF.
     ASSIGN lr_rows->* TO <lt_rows>.
-    READ TABLE <lt_rows> INDEX 1 ASSIGNING FIELD-SYMBOL(<ls_one>).
-    IF sy-subrc <> 0.
+    READ TABLE <lt_rows> INDEX 1 REFERENCE INTO er_row.
+
+  ENDMETHOD.
+
+
+  METHOD render_address.
+
+    FIELD-SYMBOLS <lv_part> TYPE any.
+    DATA lt_lines TYPE string_table.
+
+    read_to_one( EXPORTING association = association
+                 IMPORTING es_entity   = DATA(ls_entity)
+                           er_row      = DATA(lr_row) ).
+    IF lr_row IS NOT BOUND.
       RETURN.
     ENDIF.
+    ASSIGN lr_row->* TO FIELD-SYMBOL(<ls_row>).
+
+    "the parts by their @Semantics.address - the label is all of them
+    DATA(lv_street) = ``.
+    DATA(lv_zip) = ``.
+    DATA(lv_city) = ``.
+    DATA(lv_country) = ``.
+    LOOP AT ls_entity-fields INTO DATA(ls_field) WHERE semantics_kind IS NOT INITIAL.
+      UNASSIGN <lv_part>.
+      ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_row> TO <lv_part>.
+      IF <lv_part> IS NOT ASSIGNED OR <lv_part> IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      DATA(lv_part) = get_quick_view_text( is_field = ls_field
+                                           row      = <ls_row> ).
+      CASE ls_field-semantics_kind.
+        WHEN `ADDRESS_LABEL`.
+          SPLIT lv_part AT cl_abap_char_utilities=>newline INTO TABLE lt_lines.
+        WHEN `STREET`.
+          lv_street = lv_part.
+        WHEN `ZIP`.
+          lv_zip = lv_part.
+        WHEN `CITY`.
+          lv_city = lv_part.
+        WHEN `COUNTRY`.
+          lv_country = lv_part.
+      ENDCASE.
+    ENDLOOP.
+    IF lt_lines IS INITIAL.
+      IF lv_street IS NOT INITIAL.
+        APPEND lv_street TO lt_lines.
+      ENDIF.
+      DATA(lv_place) = condense( |{ lv_zip } { lv_city }| ).
+      IF lv_place IS NOT INITIAL.
+        APPEND lv_place TO lt_lines.
+      ENDIF.
+      IF lv_country IS NOT INITIAL.
+        APPEND lv_country TO lt_lines.
+      ENDIF.
+    ENDIF.
+    IF lt_lines IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    DATA(lo_address) = io_parent->ele( `VBox`
+        )->a( n = `class`
+              v = `sapUiMediumMarginEnd sapUiSmallMarginBottom` ).
+    IF label IS NOT INITIAL.
+      lo_address->tag( `Title`
+          )->a( n = `text`
+                t = label
+          )->a( n = `level`
+                v = COND #( WHEN in_header = abap_true THEN `H5` ELSE `H6` ) ).
+    ENDIF.
+    LOOP AT lt_lines INTO DATA(lv_line).
+      lo_address->tag( `Text`
+          )->a( n = `text`
+                t = lv_line ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD render_association_form.
+
+    FIELD-SYMBOLS <lv_value> TYPE any.
+
+    read_to_one( EXPORTING association = is_section-association
+                 IMPORTING es_entity   = DATA(ls_one_entity)
+                           er_row      = DATA(lr_one) ).
+    IF lr_one IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    ASSIGN lr_one->* TO FIELD-SYMBOL(<ls_one>).
 
     DATA(lo_form) = io_parent->ele( n  = `SimpleForm`
                                      ns = `form`
@@ -4126,7 +4330,7 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
               v = `ResponsiveGridLayout`
         )->ele( n  = `content`
                 ns = `form` ).
-    LOOP AT z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ls_one-entity-fields
+    LOOP AT z2ui5_cl_rap_util=>get_field_group_fields( it_fields  = ls_one_entity-fields
                                                        qualifier = is_section-field_group ) INTO DATA(ls_field).
       UNASSIGN <lv_value>.
       ASSIGN COMPONENT ls_field-name OF STRUCTURE <ls_one> TO <lv_value>.
@@ -4473,6 +4677,9 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                             client     = client ).
 
     CASE is_section-type.
+      WHEN `ADDRESS`.
+        render_address( io_parent   = io_parent
+                        association = is_section-association ).
       WHEN `CHART`.
         render_chart_reference( io_parent    = io_parent
                                 qualifier   = is_section-field_group
@@ -4585,6 +4792,18 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
         ls_field-entry_url = ls_group-url.
         ls_field-entry_action = ls_group-action.
         ls_field-entry_contact = ls_group-contact.
+        "an #AS_CONNECTED_FIELDS entry: its group's label (since 2026-12)
+        ls_field-entry_value_qualifier = ls_group-value_qualifier.
+        IF ls_group-type = `AS_CONNECTED_FIELDS`.
+          LOOP AT ms_entity-fields INTO DATA(ls_connected_member).
+            READ TABLE ls_connected_member-connected_fields INTO DATA(ls_connected)
+              WITH KEY qualifier = ls_group-value_qualifier.
+            IF sy-subrc = 0 AND ls_connected-group_label IS NOT INITIAL.
+              ls_field-label = ls_connected-group_label.
+              EXIT.
+            ENDIF.
+          ENDLOOP.
+        ENDIF.
         IF is_hidden_by_annotation( value = ls_field-entry_hidden
                                     row   = ms_data->* ) = abap_true.
           CONTINUE.
@@ -4687,9 +4906,24 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
           lv_value_state_text = ls_message-text.
         ENDIF.
 
+        "an #AS_CONNECTED_FIELDS entry: the input of each of its fields
+        "(since 2026-12)
+        IF ls_field-entry_type = `AS_CONNECTED_FIELDS` AND ls_field-entry_value_qualifier IS NOT INITIAL.
+          LOOP AT get_connected_fields( ls_field-entry_value_qualifier ) INTO DATA(ls_member).
+            ASSIGN COMPONENT ls_member-name OF STRUCTURE ms_data->* TO FIELD-SYMBOL(<lv_member>).
+            IF sy-subrc = 0.
+              render_field_input( io_container = lo_form
+                                  is_field     = get_field_for_edit( ls_member )
+                                  client       = client
+                                  value        = <lv_member>
+                                  editable     = abap_true
+                                  vh_event     = cs_event-value_help
+                                  record       = ms_data->* ).
+            ENDIF.
+          ENDLOOP.
         "an #AS_DATAPOINT entry of a rating: the stars to click (since
         "2026-12)
-        IF ls_field-entry_type = `AS_DATAPOINT` AND ls_field-datapoint_visualization = `RATING`
+        ELSEIF ls_field-entry_type = `AS_DATAPOINT` AND ls_field-datapoint_visualization = `RATING`
           AND ls_field-is_readonly = abap_false.
           lo_form->tag( `RatingIndicator`
               )->a( n = `value`
@@ -4737,6 +4971,12 @@ CLASS z2ui5_cl_rap_object_page IMPLEMENTATION.
                              value        = <field>
                              record       = ms_data->*
                              editable     = abap_false ).
+
+        "#AS_CONNECTED_FIELDS -> the fields by the template (since 2026-12)
+        ELSEIF ls_field-entry_type = `AS_CONNECTED_FIELDS` AND ls_field-entry_value_qualifier IS NOT INITIAL.
+          lo_form->tag( `Text`
+              )->a( n = `text`
+                    t = get_connected_text( ls_field-entry_value_qualifier ) ).
 
         "#AS_DATAPOINT -> a rating or a progress (since 2026-12)
         ELSEIF ls_field-entry_type = `AS_DATAPOINT` AND is_visual_data_point( ls_field ) = abap_true.

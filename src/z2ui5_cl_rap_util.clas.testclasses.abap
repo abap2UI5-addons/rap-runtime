@@ -30,6 +30,7 @@ CLASS ltcl_annotations DEFINITION FINAL
     METHODS facet_preview_hidden      FOR TESTING RAISING cx_static_check.
     METHODS data_point_visualization  FOR TESTING RAISING cx_static_check.
     METHODS contact_semantics         FOR TESTING RAISING cx_static_check.
+    METHODS connected_fields          FOR TESTING RAISING cx_static_check.
     METHODS text_element_array        FOR TESTING RAISING cx_static_check.
     METHODS value_help_bindings       FOR TESTING RAISING cx_static_check.
     METHODS chart_entries             FOR TESTING RAISING cx_static_check.
@@ -216,6 +217,29 @@ CLASS ltcl_annotations IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `Travel`      act = ms_entity-facets[ 2 ]-parent_id ).
     cl_abap_unit_assert=>assert_equals( exp = `General`     act = ms_entity-facets[ 2 ]-target_qualifier ).
     cl_abap_unit_assert=>assert_equals( exp = `_BOOKING`    act = ms_entity-facets[ 3 ]-target_element ).
+
+  ENDMETHOD.
+
+
+  METHOD connected_fields.
+
+    apply( it_elements = VALUE #(
+      ( element = `AGENCYID`   key = `UI.FIELDGROUP$1$.QUALIFIER`        value = `'OPForm'` )
+      ( element = `AGENCYID`   key = `UI.FIELDGROUP$1$.TYPE`             value = `#AS_CONNECTED_FIELDS` )
+      ( element = `AGENCYID`   key = `UI.FIELDGROUP$1$.VALUEQUALIFIER`   value = `'Connected'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.QUALIFIER`   value = `'Connected'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.GROUPLABEL`  value = `'Both'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.NAME`        value = `'id'` )
+      ( element = `AGENCYID`   key = `UI.CONNECTEDFIELDS$1$.TEMPLATE`    value = `'{id} / {name}'` )
+      ( element = `AGENCYNAME` key = `UI.CONNECTEDFIELDS$1$.QUALIFIER`   value = `'Connected'` )
+      ( element = `AGENCYNAME` key = `UI.CONNECTEDFIELDS$1$.NAME`        value = `'name'` ) ) ).
+
+    DATA(ls_id) = ms_entity-fields[ name = `AGENCYID` ].
+    cl_abap_unit_assert=>assert_equals( exp = `Connected`     act = ls_id-field_groups[ 1 ]-value_qualifier ).
+    cl_abap_unit_assert=>assert_equals( exp = `{id} / {name}` act = ls_id-connected_fields[ 1 ]-template ).
+    cl_abap_unit_assert=>assert_equals( exp = `Both`          act = ls_id-connected_fields[ 1 ]-group_label ).
+    cl_abap_unit_assert=>assert_equals( exp = `name`
+                                        act = ms_entity-fields[ name = `AGENCYNAME` ]-connected_fields[ 1 ]-name ).
 
   ENDMETHOD.
 

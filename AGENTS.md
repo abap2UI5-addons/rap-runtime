@@ -86,13 +86,11 @@ as CI does.
     customer name, or a namespace of up to 10 with its slashes
     (`/ABCDEFGH/`), fits. A new class or interface keeps its name at 26
     characters (30 minus the 4 a 9-character name adds to `z2ui5_`).
-  - `renameSkip`: the two demo CDS views `z2ui5_dd_rap_test_*` (DDLS) and
-    the demo app `z2ui5_cl_rap_test`, which types with them, are neither
-    renamed nor delivered. abaplint renames DDLS since 2.120.141, but the
-    shared `rename.mjs` renames only the types of its `TYPES` (CLAS, INTF,
-    TABL, ...), not DDLS - once it does, drop these entries in the
-    monthly pull request that brings the new copy. Until then the renamed
-    variants (`rename_*`, `/Z2UI5/`) have every floorplan, no demo.
+  - no `renameSkip`: the shared `rename.mjs` hands abaplint DDLS as well,
+    so the two demo CDS views `z2ui5_dd_rap_test_*` and the demo app
+    `z2ui5_cl_rap_test`, which types with them, are renamed and delivered
+    with the rest - the renamed variants (`rename_*`, `/Z2UI5/`) have the
+    demo too.
   - `renameLiteralsRewrite`: the classes named in literals on purpose
     (`cs_dynamic` of `z2ui5_cl_rap_eml`, the XCO reader, the variant
     table) are rewritten by abaplint; the EML classes stay in

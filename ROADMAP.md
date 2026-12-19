@@ -35,8 +35,9 @@ test again per release.
    the children of a node when it is expanded, applies no `start where` of
    the CDS hierarchy, takes one field pair of the parent association (a
    composite node key is not compared) and is a responsive table only;
-   the analytical list sums an amount over every currency (no group per
-   unit) and an `AVG` into an integer field is computed from the rows; the
+   the analytical list computes an `AVG` into an integer field from the
+   rows (its aggregates are per currency and unit -
+   `get_aggregate_units` - no longer one sum over every currency); the
    column layout keeps no column of its own in a bookmark (a restored host
    shows its list), offers no full-screen button of its own (the layout's
    arrows resize) and needs `z2ui5_cl_rap_fcl_client` extended when the

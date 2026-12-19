@@ -113,7 +113,7 @@ as CI does.
   `scripts/core-pin.mjs`; `bump-deps.yaml` moves it monthly, in its one
   pull request whose checks lint against the new tag (`bump-core.yml` by hand), and the scheduled run of `ci.yaml` lints against
   the core's `main` as the canary. Do not drop the key: abaplint then clones
-  `main` silently. **The pin is `main` for now, then at least 1.152.0:** `z2ui5_cl_rap_fcl_client`
+  `main` silently. **The pin is `main` for now, then at least 1.153.0:** `z2ui5_cl_rap_fcl_client`
   and the test double in `z2ui5_cl_rap_fcl.clas.testclasses.abap` implement
   every method of `z2ui5_if_client`, so they follow the interface of the
   pinned release exactly - 1.151.0 removed `_bind_edit`, the
@@ -122,7 +122,8 @@ as CI does.
   `get_nav_tag`, `check_on_nav_back`, `timer_set` and `timer_stop`;
   1.152.0 removes `_event_client`, which both classes no longer implement,
   and the core's `main` after it removes `window_bind_tab`, likewise
-  - so the pin is `main` (committed) until 1.152.0 is released:
+  - so the pin is `main` (committed) until 1.153.0 is released (1.152.0
+  still has `window_bind_tab`, and `lint` fails on it):
   `core-pin.mjs next`, which `bump-deps.yaml` and `bump-core.yml` use,
   answers `main` while the newest release is older than its `MIN_RELEASE`,
   and that release once it exists. A core

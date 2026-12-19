@@ -42,10 +42,11 @@ const FILE = new URL('../abaplint.jsonc', import.meta.url);
 const CLOUD_FILE = new URL('../abaplint-cloud.jsonc', import.meta.url);
 const CORE = 'https://github.com/abap2UI5/abap2UI5';
 // the first release with what the code needs - z2ui5_if_client without
-// _event_client (removed after 1.151.0), which z2ui5_cl_rap_fcl_client and
+// _event_client (removed after 1.151.0) and without window_bind_tab (still
+// in 1.152.0, removed on main after it), which z2ui5_cl_rap_fcl_client and
 // the test double in z2ui5_cl_rap_fcl.clas.testclasses.abap no longer
 // implement
-const MIN_RELEASE = '1.152.0';
+const MIN_RELEASE = '1.153.0';
 
 const cmpVersion = (a, b) => {
   const pa = a.split('.').map(Number);

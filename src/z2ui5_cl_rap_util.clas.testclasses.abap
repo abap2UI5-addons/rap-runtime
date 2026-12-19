@@ -1601,6 +1601,7 @@ CLASS ltcl_associations IMPLEMENTATION.
     DATA(ls_parsed) = z2ui5_cl_rap_util=>parse_ddl_associations(
       |// association [0..1] to ZI_Old as _Old on $projection.A = _Old.A\n| &&
       |define view entity ZI_X as select from zx\n| &&
+      |  -- association [0..1] to ZI_Dashed as _Dashed on $projection.A = _Dashed.A\n| &&
       |  /* association to ZI_Gone as _Gone\n     on $projection.A = _Gone.A */\n| &&
       |  association [0..1] to ZI_Kept as _Kept on $projection.A = _Kept.A // the real one\n| &&
       |\{ key a as A \}| ).

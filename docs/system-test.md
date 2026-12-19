@@ -28,7 +28,7 @@ for now, see README "Changes", 2026-11), start
       `ENQUEUE_E_TABLE`); the annotation service is still called dynamically
       there. Then section 2 and a table write (section 6) once more
 - [ ] the text pool of `z2ui5_cl_rap_floorplan` arrived (SE24 > Goto > Text
-      Elements, 102 entries); an English logon shows its texts
+      Elements, 103 entries); an English logon shows its texts
 - [ ] **unverified syntax**: `z2ui5_cl_rap_eml_perm` (`GET PERMISSIONS
       OPERATIONS ... FAILED ... REPORTED`, operand `ABP_BEHV_PERMISSIONS_TAB`),
       `z2ui5_cl_rap_eml_read` (`READ ENTITIES OPERATIONS ... FAILED ...

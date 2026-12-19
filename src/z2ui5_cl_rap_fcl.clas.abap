@@ -197,7 +197,7 @@ CLASS z2ui5_cl_rap_fcl IMPLEMENTATION.
       RETURN.
 
     ELSE.
-      z2ui5_cl_rap_util=>split_column_event( EXPORTING val    = client->get( )-event
+      z2ui5_cl_rap_util=>split_column_event( EXPORTING val    = client->get_event( )
                                              IMPORTING column = lv_column
                                                        event  = lv_event ).
       "the host's own question: replace the page with unsaved changes?

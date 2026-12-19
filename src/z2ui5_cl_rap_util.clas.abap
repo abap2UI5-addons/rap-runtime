@@ -5296,13 +5296,14 @@ CLASS z2ui5_cl_rap_util IMPLEMENTATION.
         lv_next = substring( val = source off = lv_pos + 1 len = 1 ).
       ENDIF.
 
-      "a comment: // to the end of the line, /* to */
-      IF lv_char = `/` AND ( lv_next = `/` OR lv_next = `*` ).
+      "a comment: // or -- to the end of the line, /* to */
+      IF ( lv_char = `/` AND ( lv_next = `/` OR lv_next = `*` ) )
+        OR ( lv_char = `-` AND lv_next = `-` ).
         IF lv_token IS NOT INITIAL.
           APPEND lv_token TO result.
           CLEAR lv_token.
         ENDIF.
-        IF lv_next = `/`.
+        IF lv_next <> `*`.
           DATA(lv_end) = find( val = source sub = cl_abap_char_utilities=>newline off = lv_pos ).
           lv_pos = COND #( WHEN lv_end < 0 THEN lv_length ELSE lv_end + 1 ).
         ELSE.

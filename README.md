@@ -61,9 +61,9 @@ What it is not:
 - [abap2UI5](https://github.com/abap2UI5/abap2UI5) - the checks run against
   the version pinned in `abaplint.jsonc` - its `main` for now: the flexible
   column layout's client implements the client interface of `main`, which
-  dropped `_event_client` after 1.151.0 - with 1.151.0 or an older core
-  `z2ui5_cl_rap_fcl_client` does not activate (until 1.152.0 is released,
-  install abap2UI5 from its `main`)
+  dropped `_event_client` after 1.151.0 and `window_bind_tab` after 1.152.0 -
+  with 1.152.0 or an older core `z2ui5_cl_rap_fcl_client` does not activate
+  (until 1.153.0 is released, install abap2UI5 from its `main`)
 - UI5 1.77 or higher in the browser (the object page uses
   `sap.uxap.ObjectPageSubSection.showTitle`)
 - for the RAP parts of the demo: the `/DMO/` flight reference scenario

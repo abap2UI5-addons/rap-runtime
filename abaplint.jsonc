@@ -24,8 +24,9 @@
       // run of ci.yaml lints once against main.
       // main for now: the column layout's client implements every method of
       // z2ui5_if_client, and main has dropped _event_client, which 1.151.0
-      // still has - `next` keeps main until a release of at least
-      // MIN_RELEASE (core-pin.mjs, 1.152.0) exists.
+      // still has, and window_bind_tab, which 1.152.0 still has - `next`
+      // keeps main until a release of at least MIN_RELEASE (core-pin.mjs,
+      // 1.153.0) exists.
       "url": "https://github.com/abap2UI5/abap2UI5",
       "branch": "main",
       "folder": "/abap2UI5",

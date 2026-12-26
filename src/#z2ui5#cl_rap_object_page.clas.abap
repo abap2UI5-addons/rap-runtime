@@ -6015,7 +6015,9 @@ CLASS /z2ui5/cl_rap_object_page IMPLEMENTATION.
 
   METHOD render_admin_fields.
 
-    DATA lv_admin_ts TYPE timestampl.
+    "the type of TIMESTAMPL, spelled out: abaplint 2.120.154 reads its domain
+    "without decimals and refuses the format option TIMESTAMP
+    DATA lv_admin_ts TYPE p LENGTH 11 DECIMALS 7.
     FIELD-SYMBOLS <lv_admin_value> TYPE any.
 
     DATA(lo_admin_form) = io_parent->ele( n  = `SimpleForm`

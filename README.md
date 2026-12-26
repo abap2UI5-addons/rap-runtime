@@ -599,8 +599,7 @@ names (`%element`) are marked in edit mode.
 `GET PERMISSIONS OPERATIONS`, `READ ENTITIES OPERATIONS` and `CONVERT KEY`
 are in three small classes of their own (`z2ui5_cl_rap_eml_perm`, `_read`,
 `_key`), called dynamically: on a system where one does not activate, only
-its feature is lost. abaplint skips `_read` and `_key` (`global.noIssues`);
-`_perm` it checks.
+its feature is lost.
 
 **Messages by severity** (since 2026-10, third round): what a write reports
 is shown by its severity - only success and information messages as a

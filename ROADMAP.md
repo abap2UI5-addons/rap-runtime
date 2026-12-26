@@ -155,16 +155,14 @@ test again per release.
 
 `GET PERMISSIONS ... OPERATIONS`, `READ ENTITIES OPERATIONS` and
 `CONVERT KEY` are needed in their dynamic form, because the entity is only
-known at runtime, and abaplint parses only the static forms. A maintainer
+known at runtime, and abaplint parsed only the static forms then. A maintainer
 decision of 2026-10 (third round) took the first way out: one small class
-per statement (`z2ui5_cl_rap_eml_perm`, `_read`, `_key`), the `.abap` files
-of `_read` and `_key` in `global.noIssues` of `abaplint.jsonc` (abaplint
-parses `GET PERMISSIONS OPERATIONS` since 2.120.125), called dynamically from
+per statement (`z2ui5_cl_rap_eml_perm`, `_read`, `_key`), called dynamically from
 `z2ui5_cl_rap_eml` (`CALL METHOD (class)=>(method)` in a `TRY`), so that a
-system where one does not activate only loses its feature - at the price of
-code no gate reads (docs/system-test.md, 1). The other way out - the
-grammar contributed to abaplint, then the statements in `z2ui5_cl_rap_eml`
-like the others - is still the better one; the classes go when it lands.
+system where one does not activate only loses its feature. The other way
+out - the grammar contributed to abaplint - has landed: 2.120.154 parses all
+three, and the classes are checked in full. Moving the statements into
+`z2ui5_cl_rap_eml` like the others is open.
 
 16. **Open from the 2026-12 round** (the SAP samples RAP Generator and
     Fiori feature showcase, docs/system-test.md 13 and 14 - all of it

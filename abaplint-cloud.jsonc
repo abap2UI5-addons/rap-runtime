@@ -14,12 +14,7 @@
 // checks syntax and the API set only.
 {
   "global": {
-    "files": "/build/cloud/src/**/*.*",
-    // the dynamic EML statements abaplint cannot parse - as in abaplint.jsonc
-    "noIssues": [
-      "/build/cloud/src/z2ui5_cl_rap_eml_read.clas.abap",
-      "/build/cloud/src/z2ui5_cl_rap_eml_key.clas.abap"
-    ]
+    "files": "/build/cloud/src/**/*.*"
   },
   "dependencies": [
     {

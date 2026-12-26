@@ -1,6 +1,5 @@
 "! READ ENTITIES in its dynamic form - this one statement and nothing else.
-"! abaplint parses only the static forms, so this file is in
-"! global.noIssues of abaplint.jsonc and no gate reads it; its syntax was
+"! abaplint checks it in full (2.120.154); its syntax was
 "! verified by the system test on an ABAP Cloud system, 2026-11-17
 "! (docs/system-test.md, 1). z2ui5_cl_rap_eml calls it dynamically
 "! (cs_dynamic-read) inside a TRY: where it does not activate, the

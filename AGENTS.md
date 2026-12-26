@@ -93,8 +93,7 @@ as CI does.
     demo too.
   - `renameLiteralsRewrite`: the classes named in literals on purpose
     (`cs_dynamic` of `z2ui5_cl_rap_eml`, the XCO reader, the variant
-    table) are rewritten by abaplint; the EML classes stay in
-    `global.noIssues`, which the rename takes over.
+    table) are rewritten by abaplint.
 - `abaplint-cloud.jsonc` checks `build/cloud` with syntax version
   `Cloud` and `errorNamespace: "."` against the steampunk-2305 API set: a
   static reference to anything ABAP Cloud does not release is an error
@@ -245,18 +244,15 @@ as CI does.
   whole array or a single value replaced). `z2ui5_cl_rap_anno_xco` itself
   only asks XCO, is not transpiled and was verified only by the system test
   on an ABAP Cloud system, 2026-11-17 (docs/system-test.md, 12).
-- **`z2ui5_cl_rap_eml` is the only class with EML statements abaplint
-  parses** (dynamic `MODIFY ENTITIES OPERATIONS`, `COMMIT ENTITIES
-  RESPONSES`, `ROLLBACK ENTITIES`). abaplint parses only the static forms of
-  `READ ENTITIES` and `CONVERT KEY` - their dynamic forms fail
-  `parser_error`; the dynamic `GET PERMISSIONS OPERATIONS` parses since
-  abaplint 2.120.125. By a maintainer decision (2026-10, third round) each
+- **`z2ui5_cl_rap_eml` holds the EML of the addon** (dynamic `MODIFY ENTITIES OPERATIONS`, `COMMIT ENTITIES
+  RESPONSES`, `ROLLBACK ENTITIES`). abaplint did not
+  parse the dynamic forms of `GET PERMISSIONS`, `READ ENTITIES` and `CONVERT
+  KEY` then; 2.120.154 parses all three. By a maintainer decision (2026-10, third round) each
   of them lives in a tiny class of its own: `z2ui5_cl_rap_eml_perm` (`GET
   PERMISSIONS OPERATIONS`), `z2ui5_cl_rap_eml_read` (`READ ENTITIES
   OPERATIONS`), `z2ui5_cl_rap_eml_key` (`COMMIT ENTITIES BEGIN`, `CONVERT
-  KEY`, `COMMIT ENTITIES END`). The `.abap` files of `_read` and `_key` are
-  in `global.noIssues` of `abaplint.jsonc` (their `.clas.xml` stay checked,
-  `_perm` is checked in full), they are not in the transpiled unit run; their
+  KEY`, `COMMIT ENTITIES END`). abaplint checks
+  all three in full, they are not in the transpiled unit run; their
   syntax was verified by the system test, on an ABAP Cloud system on 2026-11-17
   (docs/system-test.md, 1). `z2ui5_cl_rap_eml` names them only as literals
   (`cs_dynamic`) and calls them with `CALL METHOD (class)=>(method)` inside

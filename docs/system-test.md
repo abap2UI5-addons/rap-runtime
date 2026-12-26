@@ -35,8 +35,8 @@ for now, see README "Changes", 2026-11), start
       REPORTED`, operand `ABP_BEHV_RETRIEVALS_TAB`) and `z2ui5_cl_rap_eml_key`
       (`COMMIT ENTITIES BEGIN RESPONSES FAILED ... REPORTED ...`, `CONVERT KEY
       OF (entity_name) FROM pid TO key`, `COMMIT ENTITIES END`) were written
-      from the keyword documentation and, but for `_perm` (abaplint parses
-      it since 2.120.125), are read by no gate - each activates
+      from the keyword documentation; abaplint 2.120.154 parses all three,
+      which says nothing about a system - each activates
       (note the syntax error of one that does not, and correct it); a class
       that does not activate costs only its feature, every other object still
       activates (check that the floorplans run with one of them inactive)

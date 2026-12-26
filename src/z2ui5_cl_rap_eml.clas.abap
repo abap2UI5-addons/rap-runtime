@@ -11,12 +11,10 @@
 "! (context-parent, -association); a change of a child of a draft business
 "! object edits and activates the ROOT, whose keys are context-root_keys.
 "!
-"! This is the only class of the addon that contains EML statements abaplint
-"! can parse. The three dynamic forms abaplint cannot parse - GET PERMISSIONS
-"! OPERATIONS, READ ENTITIES OPERATIONS, CONVERT KEY - sit in a class of
-"! their own each (cs_dynamic, since 2026-10, third round), outside every
-"! gate, and are called dynamically: where one does not activate, only its
-"! feature is lost (feature control, reading a draft back, the keys of late
+"! Three dynamic EML statements are not here - GET PERMISSIONS
+"! OPERATIONS, READ ENTITIES OPERATIONS, CONVERT KEY sit in a class of
+"! their own each (cs_dynamic, since 2026-10, third round) and are called
+"! dynamically: where one does not activate, only its feature is lost (feature control, reading a draft back, the keys of late
 "! numbering). They need a release with RAP; the floorplans ask
 "! z2ui5_cl_rap_floorplan=>eml_available( ) first - which answers from RTTI
 "! without loading this class - so a system that cannot activate it still
@@ -38,9 +36,9 @@ CLASS z2ui5_cl_rap_eml DEFINITION
 
   PUBLIC SECTION.
 
-    " the classes of the dynamic EML statements abaplint cannot parse - in
-    " global.noIssues of abaplint.jsonc, named here as literals so that
-    " this class activates without them (added 2026-10, third round)
+    " the classes of the three dynamic EML statements (class header),
+    " named here as literals so that this class activates without them
+    " (added 2026-10, third round)
     CONSTANTS:
       BEGIN OF cs_dynamic,
         "GET PERMISSIONS OPERATIONS - method GET

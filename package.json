@@ -34,6 +34,6 @@
   "config": {
     "renameMaxLength": 9,
     "renameMaxLengthWhy": "the classes Z2UI5_CL_RAP_OVERVIEW_PAGE and Z2UI5_CL_RAP_ACTION_DIALOG have 26 characters, so a 10-character customer name (zabcdefghi_cl_rap_overview_page, 31) exceeds the 30 of a class; both are floorplans apps inherit from (AGENTS.md, public contract), so they keep their names - a 9-character customer name or a namespace of up to 10 with its slashes (/ABCDEFGH/) fits",
-    "renameLiteralsRewrite": "the classes called dynamically on purpose - the EML classes abaplint cannot parse, the XCO reader - and the variant table are named in literals, so the caller activates without them"
+    "renameLiteralsRewrite": "the classes called dynamically on purpose - the classes of the dynamic EML statements, the XCO reader - and the variant table are named in literals, so the caller activates without them"
   }
 }
